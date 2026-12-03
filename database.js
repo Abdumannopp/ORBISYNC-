@@ -3232,6 +3232,18 @@ async function listDocuments(tenantId, shipmentId) {
 }
 
 // The stored file itself (for download and for reading by VAULT).
+// The company's latest documents across loads (the VAULT page), newest first.
+async function listRecentDocuments(tenantId, { limit = 100 } = {}) {
+  const rows = await all(
+    `SELECT ${DOCUMENT_COLUMNS}, documents.shipment_id AS shipmentId, shipments.customer AS shipmentCustomer, shipments.reference AS shipmentReference
+     FROM documents LEFT JOIN users ON users.id = documents.uploaded_by
+     LEFT JOIN shipments ON shipments.id = documents.shipment_id AND shipments.tenant_id = documents.tenant_id
+     WHERE documents.tenant_id = ? ORDER BY documents.id DESC LIMIT ?`,
+    [assertTenant(tenantId), Math.min(Math.max(Number(limit) || 100, 1), 500)]
+  );
+  return rows.map((row) => ({ ...mapDocument(row), shipmentId: `SHP-${row.shipmentId}`, customer: row.shipmentCustomer || null, reference: row.shipmentReference || null }));
+}
+
 async function getDocumentFile(tenantId, shipmentId, id) {
   const row = await get(
     'SELECT id, filename, mime, doc_type AS type, content, storage_key FROM documents WHERE id = ? AND shipment_id = ? AND tenant_id = ?',
@@ -3858,6 +3870,23 @@ async function setEnabledModules(tenantId, changes) {
   const next = { ...(await getEnabledModules(tenantId)), ...changes };
   await run('UPDATE tenants SET enabled_modules = ? WHERE id = ?', [JSON.stringify(modulesLib.resolve(next)), tenantId]);
   return getEnabledModules(tenantId);
+}
+
+// The AI activity log (#/agents): every model call of the company, with who asked. No prompt or document text is stored.
+async function listAiActivity(tenantId, { limit = 100, agent = null, status = null } = {}) {
+  assertTenant(tenantId);
+  const where = ['c.tenant_id = ?'];
+  const params = [tenantId];
+  if (agent) { where.push('c.agent = ?'); params.push(agent); }
+  if (status) { where.push('c.status = ?'); params.push(status); }
+  return all(
+    `SELECT c.id, c.agent, c.status, c.provider, c.model, c.input_tokens AS inputTokens, c.output_tokens AS outputTokens,
+       c.latency_ms AS latencyMs, c.attempts, c.error_kind AS errorKind, c.created_at AS createdAt, c.finished_at AS finishedAt,
+       users.name AS userName
+     FROM ai_calls c LEFT JOIN users ON users.id = c.user_id
+     WHERE ${where.join(' AND ')} ORDER BY c.id DESC LIMIT ?`,
+    [...params, Math.min(Math.max(Number(limit) || 100, 1), 500)]
+  );
 }
 
 async function getAiConsent(tenantId) {
@@ -4831,6 +4860,8 @@ module.exports = {
   finishAiCall,
   listAiCalls,
   getAiConsent,
+  listAiActivity,
+  listRecentDocuments,
   getEnabledModules,
   setEnabledModules,
   setAiConsent,

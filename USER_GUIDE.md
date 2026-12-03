@@ -26,6 +26,16 @@ This guide needs no technical knowledge. It explains how to take one load in VEY
    - If something goes wrong: **Exception**.
    - If a booked truck is cancelled before pickup: Dispatched → **Cancelled**.
 
+## Three AI actions in the load window
+
+Open a load: under its details are three buttons.
+
+- **Analyse document**: the CMR, proof of delivery, B/L, AWB or rail note on the left, what AI read from it on the right. Yellow fields: AI was less than 85% sure. Red: below 50%, or it does not match the load. Correct what is wrong and press **Save**; nothing is saved before. The same button is on each paper in **Documents** (left menu).
+- **Check delay impact**: for a load with several legs, how a late leg moves the next ones (new expected times, extra warehouse days and their cost, last-mile delivery windows that would be missed). **Confirm** makes one follow-up task; no date is changed by itself.
+- **Prepare customer message**: a message from the load's current state. Choose WhatsApp (your Twilio) or e-mail (opens your mail program), edit it, press **Send** and confirm.
+
+The **AI activity** page (left menu) is the log of what AI did: who asked, the model, the result and the tokens. Switching the agents on and off is in **Team & settings → AI agents**.
+
 ## Modules (what your company uses)
 
 In **Team & settings → Modules** an administrator chooses which parts of VEYRA the company uses. At the start Shipments, Documents (VAULT), Tracking and Quotes are on; Rail, Warehouse, Last mile and Cold chain are off. A module that is off disappears from the left menu; its data is kept and comes back when it is switched on again. Shipments is always on.

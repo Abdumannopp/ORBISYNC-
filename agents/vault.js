@@ -44,7 +44,8 @@ function systemPrompt({ weightUnit, today }) {
     '- notes: a short remark about anything unusual on the document (damage, remarks, corrections), or null.',
     'Reply with ONE JSON object and nothing else, with exactly these keys:',
     '{"consignor":null,"consignee":null,"carrier":null,"placeOfLoading":null,"placeOfDelivery":null,"date":null,',
-    '"truckPlate":null,"grossWeight":null,"weightUnit":null,"packages":null,"goods":null,"signedByConsignee":null,"notes":null}',
+    '"truckPlate":null,"grossWeight":null,"weightUnit":null,"packages":null,"goods":null,"signedByConsignee":null,"notes":null,"fieldConfidence":{}}',
+    '- fieldConfidence: for each field you filled, how sure you are that it is read correctly, from 0 to 1 (for example {"grossWeight":0.95,"truckPlate":0.6}).',
     `(Weights are converted to ${weightUnit} by the system; do not convert them yourself.)`
   ].join('\n');
 }
@@ -72,6 +73,19 @@ function readDocumentWeight(rawWeight, rawUnit) {
   return { value: amount.value, unit: String(rawUnit).trim().toLowerCase() };
 }
 
+// The model's own certainty per field (0..1), only for known fields; anything else is dropped.
+function readConfidence(raw, keys) {
+  const map = raw && typeof raw.fieldConfidence === 'object' && raw.fieldConfidence && !Array.isArray(raw.fieldConfidence) ? raw.fieldConfidence : {};
+  const out = {};
+  for (const key of keys) {
+    const value = map[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1) out[key] = Math.round(value * 100) / 100;
+  }
+  return out;
+}
+const CMR_FIELDS = ['consignor', 'consignee', 'carrier', 'placeOfLoading', 'placeOfDelivery', 'date', 'truckPlate', 'grossWeight', 'packages', 'goods', 'signedByConsignee', 'notes'];
+const TRANSPORT_FIELDS = ['documentNumber', 'shipper', 'consignee', 'carrier', 'vessel', 'voyage', 'flightNumber', 'trainNo', 'from', 'to', 'date', 'containerNumbers', 'wagonNumbers', 'pieces', 'grossWeight', 'goods', 'notes'];
+
 function validateExtraction(raw, { weightUnit }) {
   const fields = {};
   for (const key of ['consignor', 'consignee', 'carrier', 'placeOfLoading', 'placeOfDelivery', 'goods']) fields[key] = cleanText(raw[key], 200);
@@ -95,6 +109,7 @@ function validateExtraction(raw, { weightUnit }) {
   const packages = parsePositiveAmount(raw.packages ?? '', { max: 999999 });
   fields.packages = packages.ok && Number.isInteger(packages.value) ? packages.value : null;
   fields.signedByConsignee = typeof raw.signedByConsignee === 'boolean' ? raw.signedByConsignee : null;
+  fields.fieldConfidence = readConfidence(raw, CMR_FIELDS);
   return fields;
 }
 
@@ -236,7 +251,8 @@ function transportPrompt(type, { today }) {
     '- from / to: the port, airport or station of loading and of discharge/destination, as written.',
     'Reply with ONE JSON object and nothing else, with exactly these keys:',
     '{"documentNumber":null,"shipper":null,"consignee":null,"carrier":null,"vessel":null,"voyage":null,"flightNumber":null,"trainNo":null,',
-    '"from":null,"to":null,"date":null,"containerNumbers":[],"wagonNumbers":[],"pieces":null,"grossWeight":null,"weightUnit":null,"goods":null,"notes":null}'
+    '"from":null,"to":null,"date":null,"containerNumbers":[],"wagonNumbers":[],"pieces":null,"grossWeight":null,"weightUnit":null,"goods":null,"notes":null,"fieldConfidence":{}}',
+    '- fieldConfidence: for each field you filled, how sure you are that it is read correctly, from 0 to 1.'
   ].join('\n');
 }
 
@@ -291,6 +307,7 @@ function validateTransport(raw, type) {
   const pieces = parsePositiveAmount(raw.pieces ?? '', { max: 999999 });
   fields.pieces = pieces.ok && Number.isInteger(pieces.value) ? pieces.value : null;
   fields.unreadable = unreadable;
+  fields.fieldConfidence = readConfidence(raw, TRANSPORT_FIELDS);
   return fields;
 }
 
@@ -367,5 +384,5 @@ function compareWithLeg(fields, leg, shipment) {
 
 module.exports = {
   extractFields, validateExtraction, compareWithShipment, documentParts, placesMatch, DOC_TYPES, READABLE_TYPES,
-  TRANSPORT_DOC_MODES, extractTransport, validateTransport, compareWithLeg
+  TRANSPORT_DOC_MODES, extractTransport, validateTransport, compareWithLeg, CMR_FIELDS, TRANSPORT_FIELDS
 };

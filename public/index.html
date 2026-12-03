@@ -159,12 +159,13 @@
             <a href="#/trips" data-nav="trips"><svg class="ico"><use href="#i-box" /></svg>Trips</a>
             <a href="#/tracking" data-nav="tracking" data-module="tracking"><svg class="ico"><use href="#i-target" /></svg>Tracking</a>
             <a href="#/quotes" data-nav="quotes" data-module="quotes"><svg class="ico"><use href="#i-doc" /></svg>Quotes</a>
+            <a href="#/vault" data-nav="vault" data-module="vault"><svg class="ico"><use href="#i-doc" /></svg>Documents</a>
             <a href="#/shipments?status=Pending%20Approval" data-nav="approvals" data-module="shipments"><svg class="ico"><use href="#i-check-square" /></svg>Approvals <span class="nav-badge hidden" id="navApprovalsBadge">0</span></a>
             <a href="#/inbox" data-nav="inbox"><svg class="ico"><use href="#i-bell" /></svg>Inbox &amp; tasks <span class="nav-badge hidden" id="navInboxBadge">0</span></a>
             <a href="#/carriers" data-nav="carriers"><svg class="ico"><use href="#i-carrier" /></svg>Carriers</a>
             <a href="#/command" data-nav="command"><svg class="ico"><use href="#i-sparkle" /></svg>AI Command Center</a>
             <a href="#/automation" data-nav="automation"><svg class="ico"><use href="#i-plug" /></svg>Automation Studio</a>
-            <a href="#/agents" data-nav="agents"><svg class="ico"><use href="#i-bolt" /></svg>AI Agents</a>
+            <a href="#/agents" data-nav="agents"><svg class="ico"><use href="#i-bolt" /></svg>AI activity</a>
             <a href="#/analytics" data-nav="analytics"><svg class="ico"><use href="#i-chart" /></svg>Analytics</a>
             <a href="#/billing" data-nav="billing" class="hidden" id="navBilling"><svg class="ico"><use href="#i-wallet" /></svg>Billing</a>
             <a href="#/settings" data-nav="settings" class="hidden" id="navSettings"><svg class="ico"><use href="#i-gear" /></svg>Team &amp; settings</a>
@@ -407,11 +408,21 @@
           <div class="view hidden" data-view="agents">
             <div class="board-head">
               <div>
-                <h2 class="head-label">AI Agents</h2>
-                <div class="head-sub">The agents that prepare the work. A person always approves what leaves the company.</div>
+                <h2 class="head-label">AI activity log</h2>
+                <div class="head-sub">What the AI agents did, newest first. A person always approves what leaves the company. Agent settings: Team &amp; settings.</div>
               </div>
             </div>
             <div class="view-body" id="agentsView"></div>
+          </div>
+
+          <div class="view hidden" data-view="vault">
+            <div class="board-head">
+              <div>
+                <h2 class="head-label">Documents (VAULT)</h2>
+                <div class="head-sub">CMR, proof of delivery, B/L, AWB and rail notes of all loads. Analyse a paper to check it against the original.</div>
+              </div>
+            </div>
+            <div class="view-body" id="vaultView"></div>
           </div>
 
           <!-- ===== Billing ===== -->
@@ -433,6 +444,15 @@
                 <div class="head-sub">People, integrations, backups and the activity log.</div>
               </div>
             </div>
+          <div class="card admin-panel hidden" id="agentSettingsPanel">
+            <div class="admin-panel-header">
+              <div>
+                <h3 class="head-label small">AI agents</h3>
+                <div class="head-sub">The nine agents behind the three AI actions, whether each is on, and what they prepare on their own.</div>
+              </div>
+            </div>
+            <div data-agent-settings-body></div>
+          </div>
           <div class="card admin-panel hidden" id="modulesPanel">
             <div class="admin-panel-header">
               <div>
@@ -774,6 +794,12 @@
           <div><dt>Tracking number</dt><dd data-detail="tracking">-</dd></div>
           <div class="span-2"><dt>Last location / ETA</dt><dd data-detail="location">-</dd></div>
         </dl>
+        <div class="ai-actions-bar" id="aiActionsBar" aria-label="AI actions">
+          <strong>AI actions</strong>
+          <button class="btn btn-ghost small" type="button" id="aiActAnalyze">Analyse document</button>
+          <button class="btn btn-ghost small" type="button" id="aiActDelay">Check delay impact</button>
+          <button class="btn btn-ghost small" type="button" id="aiActMessage">Prepare customer message</button>
+        </div>
         <section class="legs-section hidden" id="legsSection" aria-label="Route legs">
           <div class="detail-timeline-head"><strong>Route legs</strong><span id="legsCount"></span></div>
           <div id="legsBody"></div>
@@ -1032,6 +1058,7 @@
     <script src="compliance.js"></script>
     <script src="retention.js"></script>
     <script src="ai-consent.js"></script>
+    <script src="ai-actions.js"></script>
     <script src="trips.js"></script>
   </body>
 </html>

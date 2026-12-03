@@ -172,6 +172,7 @@ const flowAgent = require('./agents/flow');
 const scoutAgent = require('./agents/scout');
 const relayAgent = require('./agents/relay');
 const vaultAgent = require('./agents/vault');
+const documentReview = require('./lib/document-review');
 const routeAgent = require('./agents/route');
 const pulseAgent = require('./agents/pulse');
 const sentinelAgent = require('./agents/sentinel');
@@ -353,7 +354,8 @@ app.use((req, res, next) => {
     "font-src 'self' https://fonts.gstatic.com",
     `img-src 'self' data:${paddleOn ? ' https://cdn.paddle.com' : ''}`,
     `connect-src 'self'${paddleOn ? ' https://*.paddle.com' : ''}`,
-    `frame-src ${paddleOn ? paddleFrames : "'none'"}`,
+    // 'self': only for VEYRA's own document viewer (the file route answers ?inline=1 with frame-ancestors 'self').
+    `frame-src ${paddleOn ? `${paddleFrames} 'self'` : "'self'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -2799,6 +2801,16 @@ app.get('/api/shipments/:id/documents/:docId/file', authMiddleware, requirePermi
   try {
     const file = await getDocumentFile(req.user.tenantId, shipmentId, docId);
     if (!file) return res.status(404).json({ success: false, message: 'Document not found.' });
+    // ?inline=1: shown inside VEYRA's own review window (side by side with the fields). Only the checked file types
+    // (PDF, JPEG, PNG, WebP) are ever stored; the response may be framed by VEYRA itself and runs no script.
+    if (req.query.inline === '1' && ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.mime)) {
+      res.setHeader('Content-Disposition', `inline; filename="${String(file.filename).replace(/[^\w.\- ]/g, '_')}"`);
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'");
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.type(file.mime);
+      return res.send(file.content);
+    }
     res.attachment(file.filename);
     res.type(file.mime);
     return res.send(file.content);
@@ -2830,6 +2842,168 @@ app.post('/api/shipments/:id/documents/:docId/extract', authMiddleware, requireP
     return res.status(202).json({ success: true, status: 'pending' });
   } catch (error) {
     return sendError(res, error, 'Document could not be read.', 'document extract');
+  }
+});
+
+/* ---------- the three AI actions (step 2): analyse a document, check delay impact, prepare a customer message ---------- */
+
+// The leg a transport paper belongs to: its own leg, else the load's first leg of that mode (as NEXUS does).
+async function legForDocument(tenantId, shipmentId, document) {
+  const mode = vaultAgent.TRANSPORT_DOC_MODES[document.type];
+  const legs = (await getShipmentLegs(tenantId, shipmentId))?.legs || [];
+  return legs.find((item) => item.id && item.id === document.legId) || legs.find((item) => item.id && item.mode === mode) || null;
+}
+
+const READ_TYPES = ['cmr', 'pod', 'bill_of_lading', 'air_waybill', 'rail_waybill'];
+
+// "Analyse document": VAULT reads the paper NOW and the answer is returned for the side-by-side review. NOTHING is saved
+// here (the call is counted by the AI gateway like any other); the person checks, edits and presses Save (confirm).
+app.post('/api/shipments/:id/documents/:docId/analyze', authMiddleware, requirePermission('shipments:document'), needsPlan('ai'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  const docId = Number(req.params.docId);
+  if (!shipmentId || !Number.isInteger(docId) || docId <= 0) return res.status(400).json({ success: false, message: 'Valid IDs are required.' });
+  try {
+    const [shipment, document] = await Promise.all([getShipment(req.user.tenantId, shipmentId), getDocument(req.user.tenantId, shipmentId, docId)]);
+    if (!shipment || !document) return res.status(404).json({ success: false, message: 'Document not found.' });
+    if (!READ_TYPES.includes(document.type)) return res.status(400).json({ success: false, message: 'Only CMR, proof of delivery, B/L, AWB and rail notes can be analysed.' });
+    const file = await getDocumentFile(req.user.tenantId, shipmentId, docId);
+    if (!file) return res.status(404).json({ success: false, message: 'Document not found.' });
+    const transport = Boolean(vaultAgent.TRANSPORT_DOC_MODES[document.type]);
+    const paper = { content: file.content, mime: file.mime, filename: file.filename };
+    let fields;
+    let comparison;
+    if (transport) {
+      fields = await vaultAgent.extractTransport(paper, document.type, aiContext(req, shipmentId));
+      const leg = await legForDocument(req.user.tenantId, shipmentId, document);
+      comparison = leg ? vaultAgent.compareWithLeg(fields, leg, shipment) : { checks: [], mismatches: 0 };
+    } else {
+      fields = await vaultAgent.extractFields(paper, flowSettings(req.user.region), aiContext(req, shipmentId));
+      comparison = vaultAgent.compareWithShipment(fields, shipment, { type: document.type });
+    }
+    return res.json({
+      success: true, saved: false, document: { id: document.id, type: document.type, filename: document.filename, mime: document.mime },
+      fields, comparison, rows: documentReview.reviewRows(fields, comparison, { transport }), threshold: documentReview.THRESHOLD
+    });
+  } catch (error) {
+    return sendError(res, error, 'The document could not be analysed.', 'document analyze');
+  }
+});
+
+// Save: what the person checked (and maybe corrected) goes to the database, checked by the same rules as an AI answer.
+// body: { fields: { key: value } } with the keys of the review rows.
+app.put('/api/shipments/:id/documents/:docId/confirm', authMiddleware, requirePermission('shipments:document'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  const docId = Number(req.params.docId);
+  if (!shipmentId || !Number.isInteger(docId) || docId <= 0) return res.status(400).json({ success: false, message: 'Valid IDs are required.' });
+  const input = req.body?.fields;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return res.status(400).json({ success: false, message: 'Send { "fields": { ... } }.' });
+  try {
+    const [shipment, document] = await Promise.all([getShipment(req.user.tenantId, shipmentId), getDocument(req.user.tenantId, shipmentId, docId)]);
+    if (!shipment || !document) return res.status(404).json({ success: false, message: 'Document not found.' });
+    if (!READ_TYPES.includes(document.type)) return res.status(400).json({ success: false, message: 'Only CMR, proof of delivery, B/L, AWB and rail notes can be confirmed.' });
+    const transport = Boolean(vaultAgent.TRANSPORT_DOC_MODES[document.type]);
+    const allowed = (transport ? documentReview.TRANSPORT_ROWS : documentReview.CMR_ROWS).map(([key]) => key);
+    const unknown = Object.keys(input).filter((key) => !allowed.includes(key) && key !== 'weightUnit');
+    if (unknown.length) return res.status(400).json({ success: false, message: `Unknown field(s): ${unknown.slice(0, 5).join(', ')}.` });
+    const value = (key) => (typeof input[key] === 'string' ? input[key].trim() : input[key]) ?? null;
+    const raw = {};
+    for (const key of allowed) raw[key] = value(key) === '' ? null : value(key);
+    let fields;
+    let comparison;
+    if (transport) {
+      raw.containerNumbers = raw.containerNumbers ? String(raw.containerNumbers).split(/[,;\n]+/).map((item) => item.trim()).filter(Boolean) : [];
+      raw.wagonNumbers = raw.wagonNumbers ? String(raw.wagonNumbers).split(/[,;\n]+/).map((item) => item.trim()).filter(Boolean) : [];
+      raw.grossWeight = raw.grossWeightKg;
+      raw.weightUnit = raw.grossWeightKg === null ? null : 'kg';
+      fields = vaultAgent.validateTransport(raw, document.type);
+      const leg = await legForDocument(req.user.tenantId, shipmentId, document);
+      comparison = leg ? vaultAgent.compareWithLeg(fields, leg, shipment) : { checks: [], mismatches: 0 };
+    } else {
+      raw.weightUnit = value('weightUnit') || null;
+      if (typeof raw.signedByConsignee === 'string') raw.signedByConsignee = raw.signedByConsignee === 'true' ? true : raw.signedByConsignee === 'false' ? false : null;
+      fields = vaultAgent.validateExtraction(raw, flowSettings(req.user.region));
+      comparison = vaultAgent.compareWithShipment(fields, shipment, { type: document.type });
+    }
+    // A value the person typed that the rules cannot accept is not dropped silently: the save is refused.
+    const rejected = allowed.filter((key) => {
+      if (raw[key] === null || raw[key] === undefined || (Array.isArray(raw[key]) && !raw[key].length)) return false;
+      if (key === 'grossWeight') return fields.grossWeight === null && !fields.weightUnitAssumed;
+      if (key === 'grossWeightKg') return fields.grossWeightKg === null;
+      if (key === 'containerNumbers' || key === 'wagonNumbers') return (fields[key] || []).length === 0;
+      return fields[key] === null || fields[key] === undefined;
+    });
+    if (rejected.length) return res.status(400).json({ success: false, code: 'FIELDS_INVALID', fields: rejected, message: `Please check: ${rejected.join(', ')}.` });
+    delete fields.fieldConfidence;
+    const confirmed = { ...fields, confirmed: { by: req.user.name, byId: req.user.id, at: new Date().toISOString() } };
+    await updateDocumentExtraction(req.user.tenantId, docId, { status: 'done', extracted: confirmed, comparison, error: null });
+    audit(req, 'document.confirm', `${document.filename} on SHP-${shipmentId}: fields checked and saved (${comparison.mismatches || 0} difference(s) from the load)`);
+    return res.json({ success: true, saved: true, extracted: confirmed, comparison, rows: documentReview.reviewRows(fields, comparison, { transport }) });
+  } catch (error) {
+    return sendError(res, error, 'The document could not be saved.', 'document confirm');
+  }
+});
+
+// "Check delay impact": how a late leg moves the legs after it (ETA, warehouse storage, last-mile windows). Read only.
+app.get('/api/shipments/:id/delay-impact', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
+  try {
+    const data = await getShipmentLegs(req.user.tenantId, shipmentId);
+    if (!data) return res.status(404).json({ success: false, message: 'Shipment not found.' });
+    const [stays, stops] = data.multi
+      ? await Promise.all([coldChainDb.listWarehouseStays(req.user.tenantId, shipmentId), coldChainDb.listLegStops(req.user.tenantId, shipmentId)])
+      : [[], []];
+    const impact = legsLib.delayImpact(data.legs, { stays: Object.fromEntries(stays.map((stay) => [stay.legId, stay])), stops });
+    return res.json({ success: true, shipmentId: `SHP-${shipmentId}`, multi: data.multi, ...impact });
+  } catch (error) {
+    return sendError(res, error, 'Delay impact unavailable.', 'delay impact');
+  }
+});
+
+// The person read the warning and confirms it: one task to follow it up (once per cause), and a line in the activity log.
+app.post('/api/shipments/:id/delay-impact/confirm', authMiddleware, requirePermission('shipments:status'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
+  try {
+    const data = await getShipmentLegs(req.user.tenantId, shipmentId);
+    if (!data) return res.status(404).json({ success: false, message: 'Shipment not found.' });
+    const [stays, stops] = data.multi
+      ? await Promise.all([coldChainDb.listWarehouseStays(req.user.tenantId, shipmentId), coldChainDb.listLegStops(req.user.tenantId, shipmentId)])
+      : [[], []];
+    const impact = legsLib.delayImpact(data.legs, { stays: Object.fromEntries(stays.map((stay) => [stay.legId, stay])), stops });
+    if (!impact.delayed) return res.status(409).json({ success: false, message: 'No leg is late now; nothing to confirm.' });
+    const result = await coldChainDb.createTask(req.user.tenantId, {
+      kind: 'attention',
+      title: `SHP-${shipmentId}: leg ${impact.cause.sequence} late (${impact.cause.hours} h), later legs affected`,
+      shipmentId,
+      dedupeKey: `delayimpact:${shipmentId}:${impact.cause.legId || 'load'}:${Math.round(impact.cause.hours)}`,
+      payload: { text: impact.warnings.join(' ') || `Leg ${impact.cause.sequence} is about ${impact.cause.hours} h late.`, severity: 'medium' }
+    });
+    audit(req, 'shipment.delay_impact', `SHP-${shipmentId}: delay impact confirmed (leg ${impact.cause.sequence}, ${impact.cause.hours} h)`);
+    return res.json({ success: true, taskCreated: Boolean(result.created), ...impact });
+  } catch (error) {
+    return sendError(res, error, 'Delay impact could not be confirmed.', 'delay impact confirm');
+  }
+});
+
+// The VAULT page: the company's latest documents across loads.
+app.get('/api/documents', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  try {
+    const reads = aiGateway.isEnabled() && (await planOf(req.user.tenantId)).capabilities.includes('ai');
+    return res.json({ success: true, documents: await coldChainDb.listRecentDocuments(req.user.tenantId, { limit: req.query.limit }), readsDocuments: reads });
+  } catch (error) {
+    return sendError(res, error, 'Documents unavailable.', 'documents recent');
+  }
+});
+
+// The AI activity log (#/agents): every model call, newest first. No prompt or document text exists to show.
+app.get('/api/ai/activity', authMiddleware, requirePermission('analytics:read'), async (req, res) => {
+  try {
+    const agent = typeof req.query.agent === 'string' && /^[A-Z]{2,12}$/.test(req.query.agent) ? req.query.agent : null;
+    const status = typeof req.query.status === 'string' && ['started', 'succeeded', 'failed', 'invalid_output'].includes(req.query.status) ? req.query.status : null;
+    return res.json({ success: true, calls: await coldChainDb.listAiActivity(req.user.tenantId, { limit: req.query.limit, agent, status }) });
+  } catch (error) {
+    return sendError(res, error, 'AI activity unavailable.', 'ai activity');
   }
 });
 

@@ -7,7 +7,7 @@
    fetchDashboardData, loadAdminConsole.
    ========================================================= */
 (function () {
-  const VIEWS = ['dashboard', 'shipments', 'trips', 'tracking', 'quotes', 'inbox', 'command', 'automation', 'carriers', 'agents', 'analytics', 'billing', 'settings'];
+  const VIEWS = ['dashboard', 'shipments', 'trips', 'tracking', 'quotes', 'vault', 'inbox', 'command', 'automation', 'carriers', 'agents', 'analytics', 'billing', 'settings'];
   const STATUS_ORDER = ['New', 'Sourcing', 'Pending Approval', 'Dispatched', 'In Transit', 'Exception', 'Delivered', 'Cancelled'];
   const STATUS_COLORS = {
     New: '#2563ff',
@@ -159,7 +159,7 @@
     }
     state.view = view;
     state.params = params;
-    const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI Agents', analytics: 'Analytics', billing: 'Billing', settings: 'Team & settings' };
+    const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI activity', vault: 'Documents', analytics: 'Analytics', billing: 'Billing', settings: 'Team & settings' };
     document.title = `${TITLES[view]} | Veyra`;
 
     document.querySelectorAll('.view[data-view]').forEach((node) => node.classList.toggle('hidden', node.dataset.view !== view));
@@ -195,6 +195,9 @@
     } else if (view === 'quotes') {
       if (search) search.value = '';
       renderQuotes();
+    } else if (view === 'vault') {
+      if (search) search.value = '';
+      renderVault();
     } else if (view === 'command') {
       if (search) search.value = '';
       renderCommand();
@@ -214,6 +217,7 @@
       if (search) search.value = '';
       renderSettings();
       window.VeyraModules?.show();
+      renderAgentSettings();
       window.VeyraRetention?.show();
       window.VeyraAiConsent?.show();
     } else {
@@ -2125,79 +2129,163 @@
     { key: 'SENTINEL', name: 'SENTINEL', role: 'Risk watch', text: 'Watches every open load: late pickup, late delivery, silent trucks, failed messages.', needs: null, icon: 'alert', tone: 'red', action: ['See risks', () => navigate('inbox')] }
   ];
 
+  // VAULT (#/vault): the company's latest documents across loads, with "Analyse document" on each paper that can be read.
+  const DOC_LABELS = { cmr: 'CMR', pod: 'Proof of delivery', bill_of_lading: 'Bill of lading', air_waybill: 'Air waybill', rail_waybill: 'Rail note', other: 'Other' };
+  const DOC_STATE = { done: 'Read', pending: 'Reading…', failed: 'Not read', skipped: 'Not read' };
+  async function renderVault() {
+    const container = document.getElementById('vaultView');
+    if (!container) return;
+    if (!currentUser()) return gate(container, 'signin');
+    if (!container.children.length) loading(container);
+    let data;
+    try {
+      data = await api('/api/documents?limit=200');
+    } catch (error) {
+      return errorState(container, error.message, renderVault);
+    }
+    if (state.view !== 'vault') return;
+    const canAnalyse = data.readsDocuments && can('shipments:document');
+    if (!data.documents.length) {
+      return container.replaceChildren(el('div', { class: 'card empty-state wide' }, [el('p', { text: 'No documents yet. Upload a CMR, proof of delivery, B/L or AWB in a load\'s window, or send it by email.' })]));
+    }
+    const rows = data.documents.map((doc) => {
+      const confirmed = doc.extracted?.confirmed;
+      const stateText = confirmed ? `Checked by ${confirmed.by}` : (DOC_STATE[doc.extractionStatus] || '—');
+      const differences = doc.comparison?.mismatches;
+      return el('tr', {}, [
+        el('td', {}, [el('strong', { text: doc.filename }), el('small', { class: 'muted', text: ` ${DOC_LABELS[doc.type] || doc.type}` })]),
+        el('td', {}, el('button', { class: 'link-button', type: 'button', onclick: () => openShipmentDetails(doc.shipmentId) }, `${doc.shipmentId}${doc.customer ? ` · ${doc.customer}` : ''}`)),
+        el('td', { text: typeof formatTimestamp === 'function' ? formatTimestamp(doc.createdAt) : doc.createdAt }),
+        el('td', { class: differences ? 'status-failed' : '', text: `${stateText}${differences ? ` · ${differences} difference(s)` : ''}` }),
+        el('td', {}, canAnalyse && window.VeyraAiActions?.READABLE.includes(doc.type) && doc.extractionStatus !== 'pending'
+          ? el('button', { class: 'btn btn-primary small', type: 'button', onclick: () => window.VeyraAiActions.analyzeDocument(doc.shipmentId, doc) }, 'Analyse document')
+          : null)
+      ]);
+    });
+    container.replaceChildren(el('div', { class: 'card panel-card' }, [
+      el('div', { class: 'mini-head' }, el('span', {}, [el('strong', { text: 'Documents' }), el('small', { text: canAnalyse ? 'Analyse a paper to check what was read against the original, then save it.' : 'AI reading is off for your company; files are kept.' })])),
+      el('div', { class: 'table-scroll' }, el('table', { class: 'ai-log-table' }, [
+        el('thead', {}, el('tr', {}, ['Document', 'Load', 'Uploaded', 'State', ''].map((label) => el('th', { text: label })))),
+        el('tbody', {}, rows)
+      ]))
+    ]));
+  }
+  window.VeyraVault = { refresh: () => (state.view === 'vault' ? renderVault() : null) };
+
+  // The AI activity log (#/agents): what the agents actually did, newest first. The agents' own settings (which are on,
+  // what they need, the automations) are in Team & settings → AI agents (renderAgentSettings).
+  const LOG_STATUS = { succeeded: 'Done', failed: 'Failed', invalid_output: 'Answer refused', started: 'Running' };
   async function renderAgents() {
     const container = document.getElementById('agentsView');
     if (!container) return;
     if (!currentUser()) return gate(container, 'signin');
+    if (!can('analytics:read')) return gate(container, 'denied');
     if (!container.children.length) loading(container);
-    const [usage, tasks, risks, messaging] = await Promise.all([
-      can('analytics:read') ? api('/api/analytics?days=30').then((data) => data.agents || []).catch(() => []) : Promise.resolve([]),
-      api('/api/tasks').then((data) => data.tasks || []).catch(() => []),
-      api('/api/agents/sentinel').then((data) => data.risks || []).catch(() => []),
-      api('/api/messaging/status').catch(() => ({ channels: [] }))
-    ]);
+    const filter = state.aiLog || (state.aiLog = { agent: '', status: '' });
+    const query = new URLSearchParams({ limit: '200', ...(filter.agent ? { agent: filter.agent } : {}), ...(filter.status ? { status: filter.status } : {}) });
+    let calls;
+    try {
+      calls = (await api(`/api/ai/activity?${query}`)).calls || [];
+    } catch (error) {
+      return errorState(container, error.message, renderAgents);
+    }
     if (state.view !== 'agents') return;
+    const done = calls.filter((call) => call.status === 'succeeded').length;
+    const finished = calls.filter((call) => call.status !== 'started').length;
+    const tokens = calls.reduce((sum, call) => sum + (Number(call.inputTokens) || 0) + (Number(call.outputTokens) || 0), 0);
+    const kpis = el('div', { class: 'stats-grid kpi-grid' }, [
+      kpiCard('AI calls shown', String(calls.length), 'Newest first, up to 200', 'bolt', 'blue'),
+      kpiCard('Succeeded', finished ? `${Math.round((done / finished) * 100)}%` : '—', `${done} of ${finished} finished`, 'check-square', 'green'),
+      kpiCard('Tokens', tokens.toLocaleString('en-US'), 'What the AI provider charges by', 'chart', 'violet'),
+      kpiCard('Failed or refused', String(finished - done), 'Nothing was filled in from these', 'alert', finished - done ? 'red' : 'green')
+    ]);
+    const select = (value, options, onChange, label) => {
+      const node = el('select', { 'aria-label': label }, options.map(([key, text]) => el('option', { value: key }, text)));
+      node.value = value;
+      node.addEventListener('change', () => onChange(node.value));
+      return node;
+    };
+    const filters = el('div', { class: 'ai-log-filters' }, [
+      select(filter.agent, [['', 'All agents'], ['FLOW', 'FLOW · orders'], ['VAULT', 'VAULT · documents']], (value) => { filter.agent = value; renderAgents(); }, 'Agent'),
+      select(filter.status, [['', 'Any result'], ['succeeded', 'Done'], ['failed', 'Failed'], ['invalid_output', 'Answer refused']], (value) => { filter.status = value; renderAgents(); }, 'Result'),
+      can('users:read') ? el('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => navigate('settings') }, 'Agent settings') : null
+    ]);
+    const time = (value) => (typeof formatTimestamp === 'function' ? formatTimestamp(value) : value);
+    const table = calls.length
+      ? el('div', { class: 'table-scroll' }, el('table', { class: 'ai-log-table' }, [
+        el('thead', {}, el('tr', {}, ['When', 'Agent', 'Asked by', 'Model', 'Result', 'Tokens in / out', 'Time', 'Tries'].map((label) => el('th', { text: label })))),
+        el('tbody', {}, calls.map((call) => el('tr', {}, [
+          el('td', { text: time(call.createdAt) }),
+          el('td', { text: call.agent }),
+          el('td', { text: call.userName || 'Automatic (NEXUS)' }),
+          el('td', { text: [call.provider === 'google' ? 'Gemini' : call.provider, call.model].filter(Boolean).join(' · ') || '—' }),
+          el('td', { class: `status-${call.status}`, text: `${LOG_STATUS[call.status] || call.status}${call.errorKind ? ` (${call.errorKind.replace(/_/g, ' ')})` : ''}` }),
+          el('td', { text: call.inputTokens === null && call.outputTokens === null ? '—' : `${call.inputTokens ?? 0} / ${call.outputTokens ?? 0}` }),
+          el('td', { text: call.latencyMs === null || call.latencyMs === undefined ? '—' : `${(call.latencyMs / 1000).toFixed(1)} s` }),
+          el('td', { text: String(call.attempts ?? '') })
+        ])))
+      ]))
+      : el('p', { class: 'muted', text: window.VeyraConfig?.ai?.enabled ? 'No AI calls yet. They appear here as soon as FLOW or VAULT reads something.' : 'AI is off, so there is no AI activity.' });
+    const card = el('div', { class: 'card panel-card' }, [
+      el('div', { class: 'mini-head' }, el('span', {}, [el('strong', { text: 'AI activity log' }), el('small', { text: 'Every model call: who asked, which model, the result and its cost in tokens. No message or document text is kept here.' })])),
+      filters,
+      table
+    ]);
+    container.replaceChildren(kpis, card);
+  }
+
+  // Team & settings → AI agents: what each agent does, whether it is on, and the automation switches (also in the AI
+  // Command Center). Shown to people who see the team; only administrators change the switches.
+  async function renderAgentSettings() {
+    const box = document.getElementById('agentSettingsPanel');
+    if (!box) return;
+    if (!currentUser() || !can('users:read')) return box.classList.add('hidden');
+    const [messaging, command] = await Promise.all([
+      api('/api/messaging/status').catch(() => ({ channels: [] })),
+      api('/api/ai/command-center').catch(() => null)
+    ]);
     const config = window.VeyraConfig || {};
+    const planAi = window.VeyraAi?.allowed() !== false;
     const isOn = (needs) => {
-      if (needs === 'ai' && !window.VeyraAi?.allowed()) return { on: false, off: 'Part of the Growth plan and above' };
+      if (needs === 'ai' && !planAi) return { on: false, off: 'Part of the Growth plan and above' };
       if (needs === 'ai') return { on: Boolean(config.ai?.enabled), off: 'Off · needs an AI key on the server' };
       if (needs === 'messaging') return { on: (messaging.channels || []).length > 0, off: 'Drafts only · connect Twilio to send' };
       if (needs === 'nexus') return { on: config.nexus?.enabled !== false, off: 'Switched off on the server' };
       return { on: true, off: '' };
     };
-    const calls = (key) => usage.filter((row) => String(row.agent).toUpperCase() === key).reduce((sum, row) => sum + row.calls, 0);
-    const active = AGENTS.filter((agent) => isOn(agent.needs).on).length;
-    const totalCalls = usage.reduce((sum, row) => sum + row.calls, 0);
-
-    const kpis = el('div', { class: 'stats-grid kpi-grid' }, [
-      kpiCard('Agents working', `${active} of ${AGENTS.length}`, 'Rule-based agents need no key', 'sparkle', 'violet'),
-      kpiCard('AI calls (30 days)', totalCalls.toLocaleString('en-US'), config.ai?.enabled ? 'Counted per company' : 'AI is off', 'bolt', 'blue'),
-      kpiCard('Tasks waiting', String(tasks.length), 'Prepared for a person to approve', 'check-square', 'green'),
-      kpiCard('Risks now', String(risks.length), risks.length ? 'Open loads that need a look' : 'Nothing at risk', 'alert', risks.length ? 'red' : 'green')
-    ]);
-
-    const cards = el('div', { class: 'agent-grid' }, AGENTS.map((agent) => {
+    const list = el('ul', { class: 'cc-switch-list agent-settings-list' }, AGENTS.map((agent) => {
       const status = isOn(agent.needs);
-      const used = calls(agent.key);
-      return el('article', { class: `card agent-card${status.on ? '' : ' is-off'}` }, [
-        el('header', {}, [
-          el('span', { class: `stat-icon ${agent.tone}` }, icon(agent.icon, '')),
-          el('span', { class: 'agent-title' }, [el('strong', { text: agent.name }), el('small', { text: agent.role })]),
-          el('span', { class: `agent-state ${status.on ? 'on' : 'off'}`, text: status.on ? 'Active' : 'Off' })
-        ]),
-        el('p', { text: agent.text }),
-        status.on ? null : el('p', { class: 'warn-line', text: status.off }),
-        el('footer', {}, [
-          el('small', { class: 'muted', text: agent.needs === 'ai' ? `${used} AI call${used === 1 ? '' : 's'} in 30 days` : (agent.needs === null ? 'Built in · no key needed' : '') }),
-          // An agent that needs AI shows no button on a plan without AI.
-          agent.action && !(agent.needs === 'ai' && !window.VeyraAi?.allowed()) ? el('button', { class: 'btn btn-ghost small', type: 'button', onclick: agent.action[1] }, agent.action[0]) : null
-        ])
+      return el('li', {}, [
+        el('span', {}, [el('strong', { text: `${agent.name} · ${agent.role}` }), el('small', { class: 'muted', text: ` ${agent.text}` })]),
+        el('span', { class: `agent-state ${status.on ? 'on' : 'off'}`, text: status.on ? 'Active' : status.off })
       ]);
     }));
-
-    const riskCard = el('div', { class: 'card panel-card' }, [
-      el('div', { class: 'mini-head' }, el('span', {}, [el('strong', { text: 'SENTINEL · loads at risk' }), el('small', { text: 'Checked just now' })])),
-      risks.length
-        ? el('ul', { class: 'risk-list' }, risks.slice(0, 6).map((risk) => el('li', { class: `risk-${risk.severity}` }, [
-          el('span', { class: 'risk-level', text: { high: 'Urgent', medium: 'Soon', low: 'Note' }[risk.severity] || risk.severity }),
-          el('div', {}, [
-            el('button', { class: 'link-button', type: 'button', onclick: () => openShipmentDetails(risk.shipmentId) }, risk.title),
-            el('small', { class: 'muted', text: risk.advice })
-          ])
-        ])))
-        : el('p', { class: 'muted', text: 'No open load is at risk right now.' })
-    ]);
-    const taskCard = el('div', { class: 'card panel-card' }, [
-      el('div', { class: 'mini-head' }, el('span', {}, [el('strong', { text: 'NEXUS · prepared for you' }), el('small', { text: 'Waiting for a person' })])),
-      tasks.length
-        ? el('ul', { class: 'activity-list' }, tasks.slice(0, 6).map((task) => el('li', {}, [
-          el('span', { class: 'activity-dot' }),
-          el('span', {}, [el('strong', { text: task.title }), el('small', { class: 'muted', text: typeof formatTimestamp === 'function' ? formatTimestamp(task.createdAt) : task.createdAt })])
-        ])))
-        : el('p', { class: 'muted', text: 'Nothing is waiting. New orders, bookings and late trucks will appear here.' }),
-      el('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => navigate('inbox') }, 'Open Inbox & tasks')
-    ]);
-    container.replaceChildren(kpis, cards, el('div', { class: 'analytics-grid two' }, [riskCard, taskCard]));
+    const switches = command ? el('ul', { class: 'cc-switch-list' }, command.automations.filter((item) => planAi || !item.needsAi).map((item) => {
+      const input = el('input', { type: 'checkbox', role: 'switch', 'aria-label': item.label, disabled: !command.canChange });
+      input.checked = item.on;
+      input.addEventListener('change', async () => {
+        input.disabled = true;
+        try {
+          await api('/api/settings/automations', { method: 'PUT', body: JSON.stringify({ [item.key]: input.checked }) });
+          toast(`${item.label}: ${input.checked ? 'on' : 'off'}.`);
+        } catch (error) {
+          input.checked = !input.checked;
+          toast(error.message, 'error');
+        }
+        input.disabled = !command.canChange;
+      });
+      return el('li', {}, [el('span', { text: item.label }), el('label', { class: 'switch' }, [input, el('span', { class: 'switch-track', 'aria-hidden': 'true' })])]);
+    })) : null;
+    box.querySelector('[data-agent-settings-body]').replaceChildren(
+      el('details', {}, [
+        el('summary', { text: 'Show the agents and their automations' }),
+        el('p', { class: 'muted', text: 'People use three actions in the load window (Analyse document, Check delay impact, Prepare customer message). The agents below do the work behind them; this is where they are switched.' }),
+        list,
+        switches ? el('h4', { text: 'Automations (what the agents prepare on their own)' }) : null,
+        switches
+      ])
+    );
+    box.classList.remove('hidden');
   }
 
   /* =========================================================

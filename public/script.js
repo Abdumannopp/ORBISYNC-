@@ -1728,6 +1728,13 @@ function documentCard(shipmentId, doc, canRead, canDelete) {
     });
     buttons.append(typeSelect);
   }
+  // Analyse: the paper and the fields side by side; saved only when the person presses Save.
+  if (canRead && doc.extractionStatus !== 'pending' && window.VeyraAiActions?.READABLE.includes(doc.type)) {
+    const analyse = createTextElement('button', 'btn btn-primary small', 'Analyse document');
+    analyse.type = 'button';
+    analyse.addEventListener('click', () => window.VeyraAiActions.analyzeDocument(shipmentId, doc));
+    buttons.append(analyse);
+  }
   if (canRead && ['skipped', 'failed'].includes(doc.extractionStatus) && ['cmr', 'pod', 'bill_of_lading', 'air_waybill', 'rail_waybill'].includes(doc.type)) {
     const read = createTextElement('button', 'btn btn-ghost small', 'Read with AI');
     read.type = 'button';
@@ -2082,6 +2089,7 @@ async function openShipmentDetails(shipmentId) {
     const tracking = trackingResponse.ok ? await trackingResponse.json() : { updates: [] };
     if (!shipmentResponse.ok || !eventsResponse.ok) throw new Error('Shipment details unavailable. Sign in and try again.');
     detailsShipmentId = shipment.id;
+    window.VeyraAiActions?.applyBar();
 
     const driver = [shipment.driverName, shipment.driverPhone].filter(Boolean).join(', ');
     const values = {

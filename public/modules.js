@@ -10,7 +10,7 @@
   // Used before the server answered (or when signed out): the same defaults as the server.
   const DEFAULTS = { shipments: true, vault: true, tracking: true, quotes: true, rail: false, warehouse: false, last_mile: false, cold_chain: false };
   // Hash views and side-menu entries that belong to a module. Views not listed here belong to no module.
-  const VIEW_MODULE = { shipments: 'shipments', tracking: 'tracking', quotes: 'quotes' };
+  const VIEW_MODULE = { shipments: 'shipments', tracking: 'tracking', quotes: 'quotes', vault: 'vault' };
   let enabled = { ...DEFAULTS };
 
   const isOn = (key) => enabled[key] !== false;

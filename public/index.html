@@ -155,11 +155,11 @@
           </div>
           <nav>
             <a class="active" href="#/dashboard" data-nav="dashboard"><svg class="ico"><use href="#i-home" /></svg>Dashboard</a>
-            <a href="#/shipments" data-nav="shipments"><svg class="ico"><use href="#i-truck" /></svg>Shipments</a>
+            <a href="#/shipments" data-nav="shipments" data-module="shipments"><svg class="ico"><use href="#i-truck" /></svg>Shipments</a>
             <a href="#/trips" data-nav="trips"><svg class="ico"><use href="#i-box" /></svg>Trips</a>
-            <a href="#/tracking" data-nav="tracking"><svg class="ico"><use href="#i-target" /></svg>Tracking</a>
-            <a href="#/quotes" data-nav="quotes"><svg class="ico"><use href="#i-doc" /></svg>Quotes</a>
-            <a href="#/shipments?status=Pending%20Approval" data-nav="approvals"><svg class="ico"><use href="#i-check-square" /></svg>Approvals <span class="nav-badge hidden" id="navApprovalsBadge">0</span></a>
+            <a href="#/tracking" data-nav="tracking" data-module="tracking"><svg class="ico"><use href="#i-target" /></svg>Tracking</a>
+            <a href="#/quotes" data-nav="quotes" data-module="quotes"><svg class="ico"><use href="#i-doc" /></svg>Quotes</a>
+            <a href="#/shipments?status=Pending%20Approval" data-nav="approvals" data-module="shipments"><svg class="ico"><use href="#i-check-square" /></svg>Approvals <span class="nav-badge hidden" id="navApprovalsBadge">0</span></a>
             <a href="#/inbox" data-nav="inbox"><svg class="ico"><use href="#i-bell" /></svg>Inbox &amp; tasks <span class="nav-badge hidden" id="navInboxBadge">0</span></a>
             <a href="#/carriers" data-nav="carriers"><svg class="ico"><use href="#i-carrier" /></svg>Carriers</a>
             <a href="#/command" data-nav="command"><svg class="ico"><use href="#i-sparkle" /></svg>AI Command Center</a>
@@ -433,6 +433,15 @@
                 <div class="head-sub">People, integrations, backups and the activity log.</div>
               </div>
             </div>
+          <div class="card admin-panel hidden" id="modulesPanel">
+            <div class="admin-panel-header">
+              <div>
+                <h3 class="head-label small">Modules</h3>
+                <div class="head-sub">Which parts of VEYRA your company uses. Switched-off modules are hidden from the menu.</div>
+              </div>
+            </div>
+            <div data-modules-body></div>
+          </div>
           <div class="card admin-panel hidden" id="aiConsentPanel">
             <div class="admin-panel-header">
               <div>
@@ -1014,6 +1023,7 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
     <script src="plan-ui.js"></script>
+    <script src="modules.js"></script>
     <script src="script.js"></script>
     <script src="assistant.js"></script>
     <script src="views.js"></script>

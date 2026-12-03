@@ -138,8 +138,10 @@
   function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '');
     const [path, query = ''] = raw.split('?');
-    const view = VIEWS.includes(path) ? path : 'dashboard';
-    return { view, params: new URLSearchParams(query) };
+    const known = VIEWS.includes(path) ? path : 'dashboard';
+    // A view of a switched-off module (Team & settings → Modules) is not opened: the dashboard shows instead.
+    const view = window.VeyraModules && !window.VeyraModules.viewAllowed(known) ? 'dashboard' : known;
+    return { view, params: new URLSearchParams(query), blocked: view !== known ? known : null };
   }
 
   function navigate(view, params = {}) {
@@ -150,7 +152,11 @@
   }
 
   function route() {
-    const { view, params } = parseHash();
+    const { view, params, blocked } = parseHash();
+    if (blocked) {
+      if (typeof notify === 'function') notify(`This module is switched off for your company. An administrator can switch it on in Team & settings → Modules.`, 'warn');
+      if (window.location.hash !== '#/dashboard') history.replaceState(null, '', '#/dashboard');
+    }
     state.view = view;
     state.params = params;
     const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI Agents', analytics: 'Analytics', billing: 'Billing', settings: 'Team & settings' };
@@ -207,6 +213,7 @@
     } else if (view === 'settings') {
       if (search) search.value = '';
       renderSettings();
+      window.VeyraModules?.show();
       window.VeyraRetention?.show();
       window.VeyraAiConsent?.show();
     } else {

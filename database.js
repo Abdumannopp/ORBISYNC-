@@ -11,6 +11,7 @@ const legsLib = require('./lib/legs');
 const tripsLib = require('./lib/trips');
 const { current: currentContext, runAsSystem, settingsFor } = require('./lib/tenant-context');
 const secrets = require('./lib/secrets');
+const modulesLib = require('./lib/modules');
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
@@ -1168,6 +1169,19 @@ const MIGRATIONS = [
       await run('ALTER TABLE ai_calls DROP COLUMN provider');
       await run('ALTER TABLE tenants DROP COLUMN ai_consent_provider');
     }
+  },
+  {
+    id: '0017_enabled_modules',
+    name: 'Companies choose which modules they use (shipments, vault, tracking, quotes, rail, warehouse, last mile, cold chain)',
+    transactional: false,
+    up: async () => {
+      // JSON { "rail": true, ... }. Empty = the defaults in lib/modules.js (shipments, vault, tracking, quotes on).
+      // Nothing is deleted when a module is off: its data stays and comes back when it is switched on again.
+      await ensureColumns('tenants', [['enabled_modules', 'TEXT']]);
+    },
+    down: async () => {
+      await run('ALTER TABLE tenants DROP COLUMN enabled_modules');
+    }
   }
 ];
 
@@ -1297,7 +1311,7 @@ async function getTenant(tenantId) {
   const row = await get(
     `SELECT id, name, gps_token_hash AS gpsTokenHash, inbox_token_hash AS inboxTokenHash,
        inbox_allowed_senders AS inboxAllowedSenders, messaging_config AS messagingConfig,
-       imap_config AS imapConfig, imap_state AS imapState, automation_settings AS automationSettingsJson, created_at AS createdAt,
+       imap_config AS imapConfig, imap_state AS imapState, automation_settings AS automationSettingsJson, enabled_modules AS enabledModulesJson, created_at AS createdAt,
        plan, plan_status AS planStatus, trial_ends_at AS trialEndsAt, user_limit AS userLimit, shipment_limit AS shipmentLimit,
        billing_period AS billingPeriod, paddle_customer_id AS paddleCustomerId, paddle_subscription_id AS paddleSubscriptionId,
        currency, weight_unit AS weightUnit, timezone AS timeZone, locale, terms_version AS termsVersion, terms_accepted_at AS termsAcceptedAt
@@ -1328,8 +1342,8 @@ async function getTenant(tenantId) {
   } catch (_) {
     automationSettings = {};
   }
-  const { imapConfig, automationSettingsJson, ...rest } = row;
-  return { ...rest, allowedSenders, messagingSettings, imapSettings, imapState, automationSettings };
+  const { imapConfig, automationSettingsJson, enabledModulesJson, ...rest } = row;
+  return { ...rest, allowedSenders, messagingSettings, imapSettings, imapState, automationSettings, enabledModules: modulesLib.resolve(enabledModulesJson) };
 }
 
 async function listTenants() {
@@ -3832,6 +3846,20 @@ async function listAiCalls(tenantId, { limit = 50 } = {}) {
   );
 }
 
+async function getEnabledModules(tenantId) {
+  assertTenant(tenantId);
+  const row = await get('SELECT enabled_modules AS modules FROM tenants WHERE id = ?', [tenantId]);
+  return modulesLib.resolve(row?.modules);
+}
+
+// changes: a validated { key: boolean } (lib/modules.js validateChange). Only the keys sent change.
+async function setEnabledModules(tenantId, changes) {
+  assertTenant(tenantId);
+  const next = { ...(await getEnabledModules(tenantId)), ...changes };
+  await run('UPDATE tenants SET enabled_modules = ? WHERE id = ?', [JSON.stringify(modulesLib.resolve(next)), tenantId]);
+  return getEnabledModules(tenantId);
+}
+
 async function getAiConsent(tenantId) {
   assertTenant(tenantId);
   const row = await get(
@@ -4803,6 +4831,8 @@ module.exports = {
   finishAiCall,
   listAiCalls,
   getAiConsent,
+  getEnabledModules,
+  setEnabledModules,
   setAiConsent,
   getRetention,
   saveRetention,

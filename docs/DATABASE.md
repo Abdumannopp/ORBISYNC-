@@ -87,6 +87,7 @@ npm run migrate -- down 1
 | `0014_retention_settings` | Retention settings on companies | Yes |
 | `0015_ai_quota_ledger_consent` | AI quota counters, AI call ledger, AI data-sharing consent on companies | Only while `ai_calls` is empty |
 | `0016_ai_provider` | The provider a company agreed to; the provider of each AI call | Yes |
+| `0017_enabled_modules` | Which modules a company uses (`tenants.enabled_modules`, JSON; empty = defaults) | Yes |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.

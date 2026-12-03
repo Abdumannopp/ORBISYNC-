@@ -132,6 +132,8 @@ const {
   listMessages,
   recordAgentTask,
   getAiConsent,
+  getEnabledModules,
+  setEnabledModules,
   setAiConsent,
   getAgentUsage,
   listCarriersWithStats,
@@ -192,6 +194,7 @@ const plans = require('./lib/plans');
 const paddle = require('./integrations/paddle');
 const legal = require('./lib/legal');
 const nexus = require('./agents/nexus');
+const modulesLib = require('./lib/modules');
 const { parseInbound, senderAllowed, mentionedShipmentIds, guessDocumentType, stripHtml } = require('./lib/inbound-email');
 const messaging = require('./integrations/messaging');
 const geo = require('./integrations/geo');
@@ -1693,6 +1696,32 @@ app.put('/api/settings/ai-consent', authMiddleware, requirePermission('settings:
   }
 });
 
+/* ---------- modules: which parts of VEYRA a company uses ---------- */
+// Everyone who sees Team & settings can see the list; administrators change it. Every change is in the activity log.
+// Step 1: the screens follow it (side menu, hash routes). Data of a switched-off module is kept, never removed.
+app.get('/api/settings/modules', authMiddleware, requirePermission('users:read'), async (req, res) => {
+  try {
+    const enabled = await getEnabledModules(req.user.tenantId);
+    return res.json({ success: true, enabled, modules: modulesLib.describe(enabled), canChange: hasPermission(req.user, 'settings:write') });
+  } catch (error) {
+    return sendError(res, error, 'Modules unavailable.', 'modules');
+  }
+});
+
+app.put('/api/settings/modules', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  try {
+    const check = modulesLib.validateChange(req.body?.modules);
+    if (!check.ok) return res.status(400).json({ success: false, message: check.error });
+    const before = await getEnabledModules(req.user.tenantId);
+    const enabled = await setEnabledModules(req.user.tenantId, check.changes);
+    const changed = Object.keys(check.changes).filter((key) => before[key] !== enabled[key]);
+    if (changed.length) audit(req, 'settings.modules', changed.map((key) => `${modulesLib.MODULES.find((m) => m.key === key).label}: ${enabled[key] ? 'ON' : 'OFF'}`).join(', '));
+    return res.json({ success: true, enabled, modules: modulesLib.describe(enabled), canChange: true });
+  } catch (error) {
+    return sendError(res, error, 'Modules could not be saved.', 'modules save');
+  }
+});
+
 /* ---------- retention (Phase 6.2): how long old detail is kept ---------- */
 async function sendRetention(res, tenantId, extra = {}) {
   const { settings, lastRun } = await coldChainDb.getRetention(tenantId);
@@ -3097,10 +3126,18 @@ app.get('/api/me', authMiddleware, async (req, res) => {
   } catch (error) {
     console.error('[me] plan unavailable:', error.message);
   }
+  // Which modules the company uses (side menu and routes follow it). A failure here never blocks signing in.
+  let modules = null;
+  try {
+    modules = await getEnabledModules(req.user.tenantId);
+  } catch (error) {
+    console.error('[me] modules unavailable:', error.message);
+  }
   res.json({
     success: true,
     region: req.user.region,
     plan,
+    modules: modules || modulesLib.DEFAULTS,
     user: {
       id: req.user.id,
       email: req.user.email,

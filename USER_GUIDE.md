@@ -26,6 +26,10 @@ This guide needs no technical knowledge. It explains how to take one load in VEY
    - If something goes wrong: **Exception**.
    - If a booked truck is cancelled before pickup: Dispatched → **Cancelled**.
 
+## Modules (what your company uses)
+
+In **Team & settings → Modules** an administrator chooses which parts of VEYRA the company uses. At the start Shipments, Documents (VAULT), Tracking and Quotes are on; Rail, Warehouse, Last mile and Cold chain are off. A module that is off disappears from the left menu; its data is kept and comes back when it is switched on again. Shipments is always on.
+
 ## Adding staff
 
 On a live server nobody can sign themselves up. The admin adds staff: **Dashboard → Operations Console → Team Access → Add user**. Give the starting password to the person in private. When someone leaves, **Disable** removes their access immediately.

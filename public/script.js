@@ -127,6 +127,7 @@ async function restoreSession() {
     if (!response.ok) {
       localStorage.removeItem('veyraUser');
       window.VeyraAi.set(null);
+      window.VeyraModules?.set(null);
       await loadMessagingStatus(false);
       if (topButton) { topButton.textContent = 'Login'; topButton.disabled = false; }
       if (logoutButton) logoutButton.classList.add('hidden');
@@ -142,6 +143,8 @@ async function restoreSession() {
     localStorage.setItem('veyraUser', JSON.stringify(user));
     // Signed in: a missing plan counts as "no AI" (nothing is promised by mistake).
     window.VeyraAi.set(result.plan || { capabilities: [] });
+    // The company's modules: the side menu and the routes follow them (missing = the defaults).
+    window.VeyraModules?.set(result.modules || null);
     // Money and weights in the company's own currency and unit.
     if (result.region) {
       Object.assign(window.VeyraConfig, result.region);

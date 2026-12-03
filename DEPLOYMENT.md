@@ -120,6 +120,8 @@ Everything below is off until configured, and the app works without it.
 - **Market prices**: entered by hand under Integrations; PULSE compares with them.
 - **ROUTE, PULSE, SENTINEL**: built in, no keys. They use only the company's own past loads (at least 3 delivered loads on a lane before ROUTE and PULSE give numbers). SENTINEL runs with the NEXUS check every 10 minutes.
 - **Documents**: CMR, proof of delivery, bill of lading, air waybill, rail notes and other files (PDF, JPG, PNG, WebP, up to `DOC_MAX_MB`) are kept **in the database by default**, so the database backup covers them; or in an encrypted Cloudflare R2 bucket if you set that up (see "Where document files are kept" below). Gemini (gemini-2.5-flash-lite) reads images and PDFs.
+- **Container tracking (DCSA, Terminal49, ShipsGo)**: off until `TRACKING_DCSA_ENABLED`, `TRACKING_TERMINAL49_ENABLED` or `TRACKING_SHIPSGO_ENABLED` is `true`. Each company then connects the provider (API `PUT /api/settings/tracking/:provider`; there is no screen yet) and gets a webhook address with its key **once**. Tokens and signing secrets are encrypted with `SECRETS_KEY`. **Test mode**: the signature headers and payload shapes were not checked against the providers' docs; send one real test event before relying on it. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- **B/L OCR**: `VAULT_BL_OCR_PROVIDER=gemini` (default) or `mindee`. For Mindee set `VAULT_MINDEE_ENABLED=true` and `MINDEE_API_KEY` in Railway Variables (never in a file); each company must switch on the external-OCR consent. One provider per document, never both.
 - **GPS**: an administrator opens Dashboard → Integrations → Create GPS token and gives the provider the address `https://<your-domain>/api/integrations/gps` and the token. The provider sends positions with the truck plate; plates are matched ignoring spaces and dashes.
 ## NEXUS (the orchestrator)
 
@@ -304,6 +306,10 @@ Migration 0016 records which AI provider each company agreed to and which provid
 Migration 0015 adds the AI quota counters (`ai_quota`), the AI call ledger (`ai_calls`) and the AI data-sharing consent on companies. **Take a backup before deploying.** It can be reversed only while `ai_calls` is empty. After the upgrade **AI data sharing is OFF for every company**: FLOW and VAULT answer "switched off" and NEXUS leaves emails for a person until an administrator switches it on in Team & settings. The in-memory AI limiter is gone: limits now live in the database and hold across restarts and instances.
 
 Migration 0014 adds two settings columns to companies (reversible). Nothing is removed until a company administrator sets days in Team & settings → "Keeping old data" and presses "Remove now" or switches on the daily run. Removal cannot be undone: **keep regular backups.**
+
+### Container tracking and B/L OCR (stage 3)
+
+Migration 0019 adds `tracking_connections`, `tracking_payloads`, `tracking_events` (row level security on PostgreSQL) and the external-OCR consent columns on companies. **Take a backup before deploying.** It can be reversed only while `tracking_events` is empty. Nothing changes for any company until a provider flag is switched on and the company connects it; the OCR consent starts OFF.
 
 ### Document storage key
 

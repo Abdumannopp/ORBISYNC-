@@ -1219,6 +1219,89 @@ const MIGRATIONS = [
       if (Number(kept?.total) > 0) throw new Error('0018_ai_reviews cannot be reversed while confirmed reviews exist. Restore the backup taken before the upgrade.');
       await run('DROP TABLE IF EXISTS ai_reviews');
     }
+  },
+  {
+    id: '0019_tracking_events',
+    name: 'Tracking providers (DCSA, Terminal49, ShipsGo): company connections, raw payloads, canonical events; separate OCR consent',
+    transactional: false,
+    up: async (tx) => {
+      // One connection per company and provider. The webhook key (high entropy, shown once) identifies the company:
+      // only its SHA-256 is stored. Tokens and signing secrets are AES-256-GCM encrypted with SECRETS_KEY.
+      await run(`
+        CREATE TABLE IF NOT EXISTS tracking_connections (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+          provider TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          webhook_key_hash TEXT NOT NULL,
+          secrets TEXT,
+          secret_rotated_at TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_tracking_connections_tenant ON tracking_connections (tenant_id, provider)');
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_tracking_connections_key ON tracking_connections (webhook_key_hash)');
+      // The raw body exactly as received (events point to it with rawPayloadRef); kept for checking a mapping.
+      await run(`
+        CREATE TABLE IF NOT EXISTS tracking_payloads (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+          provider TEXT NOT NULL,
+          body TEXT NOT NULL,
+          received_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      // The canonical events (integrations/tracking/events.js). (tenant, provider, provider_event_id) is unique: the
+      // same event sent twice is stored once. status: applied | recorded | stale | unmatched | ignored.
+      await run(`
+        CREATE TABLE IF NOT EXISTS tracking_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+          provider TEXT NOT NULL,
+          provider_event_id TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          event_classifier_code TEXT NOT NULL,
+          event_code TEXT,
+          shipment_id INTEGER,
+          leg_id INTEGER,
+          event_time TEXT NOT NULL,
+          received_at TEXT,
+          location TEXT,
+          latitude REAL,
+          longitude REAL,
+          transport_call TEXT,
+          equipment_reference TEXT,
+          source_reference TEXT,
+          raw_payload_ref TEXT,
+          empty_indicator TEXT,
+          reading TEXT,
+          status TEXT NOT NULL DEFAULT 'recorded',
+          note TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_tracking_events_provider_id ON tracking_events (tenant_id, provider, provider_event_id)');
+      await run('CREATE INDEX IF NOT EXISTS idx_tracking_events_leg ON tracking_events (tenant_id, leg_id, event_time)');
+      await run('CREATE INDEX IF NOT EXISTS idx_tracking_events_shipment ON tracking_events (tenant_id, shipment_id, event_time)');
+      // Sending a document to an outside OCR service (Mindee) needs its own consent, apart from the AI (Gemini) one.
+      await ensureColumns('tenants', [['ocr_external_consent', 'INTEGER NOT NULL DEFAULT 0'], ['ocr_consent_changed_by', 'INTEGER'], ['ocr_consent_changed_at', 'TEXT']]);
+      if (isPostgres) {
+        await protectTenantTable(tx, 'tracking_connections');
+        await protectTenantTable(tx, 'tracking_payloads');
+        await protectTenantTable(tx, 'tracking_events');
+      }
+    },
+    down: async () => {
+      const kept = await get('SELECT COUNT(*) AS total FROM tracking_events');
+      if (Number(kept?.total) > 0) throw new Error('0019_tracking_events cannot be reversed while tracking events are stored. Restore the backup taken before the upgrade.');
+      await run('DROP TABLE IF EXISTS tracking_events');
+      await run('DROP TABLE IF EXISTS tracking_payloads');
+      await run('DROP TABLE IF EXISTS tracking_connections');
+      await run('ALTER TABLE tenants DROP COLUMN ocr_consent_changed_at');
+      await run('ALTER TABLE tenants DROP COLUMN ocr_consent_changed_by');
+      await run('ALTER TABLE tenants DROP COLUMN ocr_external_consent');
+    }
   }
 ];
 
@@ -3985,6 +4068,163 @@ async function updateReview(tenantId, id, { status, result, error, requestedBy, 
   return changed.changes === 1;
 }
 
+/* ---------- tracking providers (stage 3) ---------- */
+function mapConnection(row) {
+  if (!row) return null;
+  const stored = row.secrets ? secrets.decrypt(row.secrets) : null;
+  return {
+    id: row.id, tenantId: row.tenant_id, provider: row.provider, enabled: Boolean(Number(row.enabled)),
+    // Decrypted only for the server's own use (signature check, provider API). Never sent to a browser.
+    secrets: stored && typeof stored === 'object' ? stored : {},
+    secretRotatedAt: row.secret_rotated_at || null, createdAt: row.created_at, updatedAt: row.updated_at
+  };
+}
+
+async function getTrackingConnection(tenantId, provider) {
+  assertTenant(tenantId);
+  return mapConnection(await get('SELECT * FROM tracking_connections WHERE tenant_id = ? AND provider = ?', [tenantId, provider]));
+}
+
+async function listTrackingConnections(tenantId) {
+  assertTenant(tenantId);
+  return (await all('SELECT * FROM tracking_connections WHERE tenant_id = ? ORDER BY provider', [tenantId])).map(mapConnection);
+}
+
+// The webhook route has no signed-in user: the company is found only by the hash of its webhook key (server work).
+async function findTrackingConnectionByKeyHash(provider, keyHash) {
+  return mapConnection(await get('SELECT * FROM tracking_connections WHERE provider = ? AND webhook_key_hash = ?', [provider, keyHash]));
+}
+
+// Creates or changes a company's connection. values: { keyHash?, secrets? (object, replaces), enabled? }.
+async function saveTrackingConnection(tenantId, provider, { keyHash, secrets: values, enabled, rotated = false }) {
+  assertTenant(tenantId);
+  const current = await getTrackingConnection(tenantId, provider);
+  if (!current) {
+    if (!keyHash) throw new Error('A new connection needs a webhook key.');
+    await run('INSERT INTO tracking_connections (tenant_id, provider, enabled, webhook_key_hash, secrets) VALUES (?, ?, ?, ?, ?)',
+      [tenantId, provider, enabled === false ? 0 : 1, keyHash, secrets.encrypt(values || {})]);
+  } else {
+    const fields = ["updated_at = datetime('now')"];
+    const params = [];
+    if (keyHash) { fields.push('webhook_key_hash = ?'); params.push(keyHash); }
+    if (values) { fields.push('secrets = ?'); params.push(secrets.encrypt(values)); }
+    if (rotated) fields.push("secret_rotated_at = datetime('now')");
+    if (enabled !== undefined) { fields.push('enabled = ?'); params.push(enabled ? 1 : 0); }
+    await run(`UPDATE tracking_connections SET ${fields.join(', ')} WHERE tenant_id = ? AND provider = ?`, [...params, tenantId, provider]);
+  }
+  return getTrackingConnection(tenantId, provider);
+}
+
+async function deleteTrackingConnection(tenantId, provider) {
+  assertTenant(tenantId);
+  return (await run('DELETE FROM tracking_connections WHERE tenant_id = ? AND provider = ?', [tenantId, provider])).changes === 1;
+}
+
+async function saveTrackingPayload(tenantId, provider, body) {
+  assertTenant(tenantId);
+  return (await run('INSERT INTO tracking_payloads (tenant_id, provider, body) VALUES (?, ?, ?)', [tenantId, provider, body])).id;
+}
+
+async function getTrackingPayload(tenantId, id) {
+  assertTenant(tenantId);
+  return get('SELECT id, provider, body, received_at AS receivedAt FROM tracking_payloads WHERE id = ? AND tenant_id = ?', [id, tenantId]);
+}
+
+// Stores one canonical event once. Returns { created, id }.
+async function insertTrackingEvent(tenantId, event) {
+  assertTenant(tenantId);
+  const result = await run(
+    `INSERT OR IGNORE INTO tracking_events (tenant_id, provider, provider_event_id, event_type, event_classifier_code, event_code, shipment_id, leg_id,
+       event_time, received_at, location, latitude, longitude, transport_call, equipment_reference, source_reference, raw_payload_ref, empty_indicator, reading, status, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [tenantId, event.provider, event.providerEventId, event.eventType, event.eventClassifierCode, event.eventCode, event.shipmentId, event.legId,
+      event.eventTime, event.receivedAt, event.location, event.latitude, event.longitude, event.transportCall ? JSON.stringify(event.transportCall) : null,
+      event.equipmentReference, event.sourceReference, event.rawPayloadRef, event.emptyIndicatorCode, event.reading ? JSON.stringify(event.reading) : null,
+      event.status || 'recorded', event.note ? String(event.note).slice(0, 300) : null]
+  );
+  if (result.changes === 1) return { created: true, id: result.id };
+  const existing = await get('SELECT id FROM tracking_events WHERE tenant_id = ? AND provider = ? AND provider_event_id = ?', [tenantId, event.provider, event.providerEventId]);
+  return { created: false, id: existing?.id || null };
+}
+
+async function updateTrackingEvent(tenantId, id, { status, note }) {
+  assertTenant(tenantId);
+  await run('UPDATE tracking_events SET status = ?, note = ? WHERE id = ? AND tenant_id = ?', [status, note ? String(note).slice(0, 300) : null, id, tenantId]);
+}
+
+// The time of the newest ACTUAL event already applied to a leg (or a load without legs): an older event never
+// moves the leg back.
+async function latestAppliedEventTime(tenantId, { legId = null, shipmentId = null }) {
+  assertTenant(tenantId);
+  const row = legId
+    ? await get("SELECT MAX(event_time) AS latest FROM tracking_events WHERE tenant_id = ? AND leg_id = ? AND status = 'applied' AND event_classifier_code = 'ACT'", [tenantId, legId])
+    : await get("SELECT MAX(event_time) AS latest FROM tracking_events WHERE tenant_id = ? AND shipment_id = ? AND leg_id IS NULL AND status = 'applied' AND event_classifier_code = 'ACT'", [tenantId, shipmentId]);
+  return row?.latest || null;
+}
+
+const TRACKING_EVENT_SELECT = `SELECT id, provider, provider_event_id AS providerEventId, event_type AS eventType, event_classifier_code AS eventClassifierCode,
+  event_code AS eventCode, shipment_id AS shipmentId, leg_id AS legId, event_time AS eventTime, received_at AS receivedAt, location, latitude, longitude,
+  transport_call AS transportCall, equipment_reference AS equipmentReference, source_reference AS sourceReference, raw_payload_ref AS rawPayloadRef,
+  empty_indicator AS emptyIndicatorCode, reading, status, note, created_at AS createdAt FROM tracking_events`;
+function mapTrackingEvent(row) {
+  const parse = (value) => { try { return value ? JSON.parse(value) : null; } catch (_) { return null; } };
+  return { ...row, shipmentId: row.shipmentId ? `SHP-${row.shipmentId}` : null, transportCall: parse(row.transportCall), reading: parse(row.reading) };
+}
+
+async function listTrackingEvents(tenantId, shipmentId) {
+  assertTenant(tenantId);
+  return (await all(`${TRACKING_EVENT_SELECT} WHERE tenant_id = ? AND shipment_id = ? ORDER BY event_time DESC, id DESC LIMIT 300`, [tenantId, shipmentId])).map(mapTrackingEvent);
+}
+
+// Where does an event belong? Legs whose container number or B/L / booking / AWB / reference matches, and loads
+// (without legs) whose reference matches. Only open loads. Exact matches only: nothing is guessed.
+async function findTrackingTargets(tenantId, { container = null, reference = null }) {
+  assertTenant(tenantId);
+  const legs = await all(
+    `SELECT l.id, l.shipment_id AS shipmentId, l.sequence, l.mode, l.status, l.details, l.reference, l.destination
+     FROM shipment_legs l JOIN shipments s ON s.id = l.shipment_id AND s.tenant_id = l.tenant_id
+     WHERE l.tenant_id = ? AND s.status NOT IN ('Delivered', 'Cancelled') ORDER BY l.shipment_id, l.sequence`, [tenantId]);
+  const norm = (value) => String(value || '').replace(/[\s-]/g, '').toUpperCase();
+  const legMatches = legs.filter((leg) => {
+    let details = {};
+    try { details = JSON.parse(leg.details || '{}') || {}; } catch (_) { details = {}; }
+    if (container && norm(details.containerNo) === norm(container)) return true;
+    return Boolean(reference) && [details.billOfLading, details.bookingNo, leg.reference].some((value) => value && norm(value) === norm(reference));
+  }).map(({ details, ...leg }) => leg);
+  const loads = reference
+    ? await all("SELECT id, status, leg_mode AS legMode FROM shipments WHERE tenant_id = ? AND status NOT IN ('Delivered', 'Cancelled') AND upper(replace(reference, ' ', '')) = ?", [tenantId, norm(reference)])
+    : [];
+  return { legs: legMatches, loads };
+}
+
+// A provider position on a leg (source = the provider), as manual tracking does; the leg and load show it.
+async function addProviderTracking(tenantId, legId, { location, eta, latitude, longitude, source, at }) {
+  assertTenant(tenantId);
+  return withTransaction(async (tx) => {
+    const leg = await tx.get('SELECT id, shipment_id FROM shipment_legs WHERE id = ? AND tenant_id = ?', [legId, tenantId]);
+    if (!leg) throw httpError(404, 'Leg not found.');
+    await tx.run('INSERT INTO tracking_updates (shipment_id, leg_id, location, eta, note, source, lat, lng) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [leg.shipment_id, legId, location || 'Provider update', eta || null, `From ${source}`, source, latitude, longitude]);
+    if (location) {
+      await tx.run('UPDATE shipment_legs SET last_location = ?, eta = COALESCE(?, eta), last_tracked_at = ? WHERE id = ?', [location, eta || null, at, legId]);
+    } else if (eta) {
+      await tx.run('UPDATE shipment_legs SET eta = ? WHERE id = ?', [eta, legId]);
+    }
+  });
+}
+
+async function getOcrConsent(tenantId) {
+  assertTenant(tenantId);
+  const row = await get('SELECT t.ocr_external_consent AS consent, t.ocr_consent_changed_at AS changedAt, users.name AS changedBy FROM tenants t LEFT JOIN users ON users.id = t.ocr_consent_changed_by WHERE t.id = ?', [tenantId]);
+  return { consent: Boolean(Number(row?.consent)), changedAt: row?.changedAt || null, changedBy: row?.changedBy || null };
+}
+
+async function setOcrConsent(tenantId, consent, actorId) {
+  assertTenant(tenantId);
+  await run("UPDATE tenants SET ocr_external_consent = ?, ocr_consent_changed_by = ?, ocr_consent_changed_at = datetime('now') WHERE id = ?", [consent ? 1 : 0, actorId || null, tenantId]);
+  return getOcrConsent(tenantId);
+}
+
 async function getAiConsent(tenantId) {
   assertTenant(tenantId);
   const row = await get(
@@ -4956,6 +5196,21 @@ module.exports = {
   finishAiCall,
   listAiCalls,
   getAiConsent,
+  getTrackingConnection,
+  listTrackingConnections,
+  findTrackingConnectionByKeyHash,
+  saveTrackingConnection,
+  deleteTrackingConnection,
+  saveTrackingPayload,
+  getTrackingPayload,
+  insertTrackingEvent,
+  updateTrackingEvent,
+  latestAppliedEventTime,
+  listTrackingEvents,
+  findTrackingTargets,
+  addProviderTracking,
+  getOcrConsent,
+  setOcrConsent,
   getDocumentHash,
   getSentinelLoad,
   findOrCreateReview,

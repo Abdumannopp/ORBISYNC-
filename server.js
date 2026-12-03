@@ -198,6 +198,11 @@ const paddle = require('./integrations/paddle');
 const legal = require('./lib/legal');
 const nexus = require('./agents/nexus');
 const modulesLib = require('./lib/modules');
+const trackingAdapters = require('./integrations/tracking');
+const ocrProviders = require('./integrations/ocr');
+const blOcr = require('./lib/bl-ocr');
+require('./lib/tracking-ingest'); // registers the 'tracking.webhook' job
+const trackingDb = require('./database');
 const { parseInbound, senderAllowed, mentionedShipmentIds, guessDocumentType, stripHtml } = require('./lib/inbound-email');
 const messaging = require('./integrations/messaging');
 const geo = require('./integrations/geo');
@@ -376,6 +381,8 @@ app.use(cors({
 // GPS providers send batches of positions, so their endpoint accepts larger bodies.
 const smallJson = express.json({ limit: '50kb' });
 const gpsJson = express.json({ limit: '1mb' });
+const TRACKING_WEBHOOK_RE = /^\/api\/integrations\/tracking\/[a-z0-9]{1,20}\/webhook$/;
+const trackingRaw = express.raw({ limit: '1mb', type: () => true });
 // Email providers post JSON, a form, or a multipart form with files. These bodies can be large, so they are
 // read only inside the inbox route, after the address was checked (see parseInboxBody).
 const inboxMultipart = express.raw({ limit: INBOX_MAX_BYTES, type: (req) => /^multipart\/form-data/i.test(String(req.headers['content-type'] || '')) });
@@ -385,6 +392,8 @@ const parseInboxBody = (req, res, next) => inboxMultipart(req, res, (multipartEr
   : inboxJson(req, res, (jsonError) => (jsonError ? next(jsonError) : inboxForm(req, res, next)))));
 app.use((req, res, next) => {
   if (req.path === GPS_WEBHOOK_PATH) return gpsJson(req, res, next);
+  // Tracking providers sign the exact bytes they send, so their body is kept raw (checked, then parsed in the route).
+  if (TRACKING_WEBHOOK_RE.test(req.path)) return trackingRaw(req, res, next);
   if (req.path.startsWith(INBOX_WEBHOOK_PREFIX) || req.path.startsWith(TWILIO_STATUS_PREFIX) || req.path === PADDLE_WEBHOOK_PATH) return next();
   return smallJson(req, res, next);
 });
@@ -602,6 +611,20 @@ const gpsLimiter = createRateLimiter({
   max: readPositiveInteger(process.env.GPS_RATE_LIMIT_PER_MINUTE, 600),
   keyGenerator: (req) => `gps:${req.gpsTokenHash || getClientIp(req)}`,
   message: 'Too many GPS requests.'
+});
+
+// Tracking webhooks: per company key, and per sender address (guessing keys is not free).
+const trackingLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: readPositiveInteger(process.env.TRACKING_WEBHOOK_RATE_LIMIT_PER_MINUTE, 120),
+  keyGenerator: (req) => `tracking:${req.trackingKeyHash || getClientIp(req)}`,
+  message: 'Too many tracking notifications.'
+});
+const trackingIpLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: readPositiveInteger(process.env.TRACKING_WEBHOOK_IP_RATE_LIMIT_PER_MINUTE, 300),
+  keyGenerator: (req) => `tracking-ip:${getClientIp(req)}`,
+  message: 'Too many tracking notifications.'
 });
 
 const inboxLimiter = createRateLimiter({
@@ -1747,6 +1770,27 @@ app.put('/api/settings/ai-consent', authMiddleware, requirePermission('settings:
     return res.json({ success: true, ...consentView(saved), canChange: true });
   } catch (error) {
     return sendError(res, error, 'AI data sharing setting could not be saved.', 'ai consent save');
+  }
+});
+
+// External OCR (Mindee) consent (stage 3): separate from the Gemini consent. A B/L goes to Mindee only when ON.
+app.get('/api/settings/ocr-consent', authMiddleware, requirePermission('users:read'), async (req, res) => {
+  try {
+    const chosen = ocrProviders.chosenId();
+    return res.json({ success: true, ...(await trackingDb.getOcrConsent(req.user.tenantId)), provider: chosen, external: chosen === 'mindee', canChange: hasPermission(req.user, 'settings:write') });
+  } catch (error) {
+    return sendError(res, error, 'OCR setting unavailable.', 'ocr consent');
+  }
+});
+
+app.put('/api/settings/ocr-consent', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  try {
+    if (typeof req.body?.consent !== 'boolean') return res.status(400).json({ success: false, message: 'Send { "consent": true } or { "consent": false }.' });
+    const saved = await trackingDb.setOcrConsent(req.user.tenantId, req.body.consent, req.user.id);
+    audit(req, 'ocr.consent', `Sending B/L files to the external OCR service (Mindee): ${req.body.consent ? 'ON' : 'OFF'}`);
+    return res.json({ success: true, ...saved, canChange: true });
+  } catch (error) {
+    return sendError(res, error, 'OCR setting could not be saved.', 'ocr consent save');
   }
 });
 
@@ -2967,6 +3011,26 @@ app.post('/api/ai/reviews', authMiddleware, needsPlan('ai'), async (req, res) =>
   }
 });
 
+// "Read B/L" (stage 3): one OCR provider (Gemini through VAULT, or Mindee) reads a B/L already on a load, as a
+// background job. The answer is a review DRAFT (GET /api/ai/reviews/:id): fields with confidence and provenance,
+// needs_review below the threshold. Nothing is saved to a load and no load is created.
+app.post('/api/vault/parse-bl', authMiddleware, requirePermission('shipments:document'), needsPlan('ai'), async (req, res) => {
+  try {
+    if (!(await modulesOf(req)).vault_ai) return moduleDisabled(res, 'vault_ai');
+    const shipmentId = parseShipmentId(req.body?.shipmentId);
+    const documentId = Number(req.body?.documentId);
+    if (!shipmentId || !Number.isInteger(documentId) || documentId <= 0) return res.status(400).json({ success: false, message: 'shipmentId and documentId are required.' });
+    if (!(await getShipment(req.user.tenantId, shipmentId))) return res.status(404).json({ success: false, message: 'Document not found.' });
+    // Gemini: the AI gateway's consent and quotas are checked now, so no job is queued that cannot run.
+    if (ocrProviders.chosenId() === 'gemini' && !(await aiPrecheck(req, res))) return null;
+    const { review, started, provider } = await blOcr.request(req.user.tenantId, req.user.id, { shipmentId, documentId }, { force: req.body?.force === true });
+    return res.status(started ? 202 : 200).json({ success: true, started, provider, review });
+  } catch (error) {
+    if (error.code && error.statusCode) return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message });
+    return sendError(res, error, 'The B/L could not be read.', 'parse bl');
+  }
+});
+
 app.get('/api/ai/reviews', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
   try {
     return res.json({ success: true, reviews: (await coldChainDb.listReviews(req.user.tenantId, { limit: req.query.limit })).map(({ result, ...summary }) => summary) });
@@ -3753,6 +3817,204 @@ app.post(GPS_WEBHOOK_PATH, async (req, res, next) => {
     return res.json({ success: true, ...summary, invalid: positions.length - valid.length });
   } catch (error) {
     return sendError(res, error, 'GPS positions could not be saved.', 'gps webhook');
+  }
+});
+
+/* =========================================================
+   Container tracking providers (stage 3): DCSA Track & Trace, Terminal49, ShipsGo.
+   - Each provider has its own server flag (TRACKING_*_ENABLED) and each company its own connection; one failing or
+     switched off never affects another, nor manual tracking.
+   - The webhook only checks and queues: the company comes ONLY from its high-entropy webhook key (never from the
+     body), the signature is checked in constant time (current and, for a while after a rotation, the previous
+     secret), the raw payload is stored and a durable job ('tracking.webhook') maps and applies it (lib/tracking-ingest).
+   - Provider tokens and signing secrets are stored encrypted (SECRETS_KEY) and never sent back to a browser.
+   ========================================================= */
+const TRACKING_KEY_RE = /^trk_[a-f0-9]{48}$/;
+const TRACKING_SECRET_GRACE_HOURS = readPositiveInteger(process.env.TRACKING_SECRET_GRACE_HOURS, 72);
+const trackingWebhookPath = (provider) => `/api/integrations/tracking/${provider}/webhook`;
+const newTrackingKey = () => `trk_${crypto.randomBytes(24).toString('hex')}`;
+
+function readTrackingKey(req) {
+  if (req.headers['x-veyra-webhook-key']) return String(req.headers['x-veyra-webhook-key']).trim();
+  // Some providers can only call a plain URL, so ?key= is accepted too.
+  return typeof req.query.key === 'string' ? req.query.key.trim() : '';
+}
+
+// The signing secrets to try: the current one, and the previous one only within the grace time after a rotation.
+function trackingSecrets(connection) {
+  const list = [connection.secrets.signingSecret];
+  const rotated = connection.secretRotatedAt ? Date.parse(`${String(connection.secretRotatedAt).replace(' ', 'T')}Z`) : NaN;
+  if (connection.secrets.previousSigningSecret && Number.isFinite(rotated) && Date.now() - rotated < TRACKING_SECRET_GRACE_HOURS * 3600 * 1000) {
+    list.push(connection.secrets.previousSigningSecret);
+  }
+  return list.filter(Boolean);
+}
+
+function trackingView(adapter, connection) {
+  return {
+    provider: adapter.id,
+    name: adapter.name,
+    serverEnabled: trackingAdapters.enabled(adapter.id),
+    connected: Boolean(connection),
+    enabled: Boolean(connection?.enabled),
+    hasApiToken: Boolean(connection?.secrets.apiToken),
+    hasSigningSecret: Boolean(connection?.secrets.signingSecret),
+    signs: Boolean(adapter.signatureHeader),
+    signatureHeader: adapter.signatureHeader,
+    secretRotatedAt: connection?.secretRotatedAt || null,
+    webhookPath: trackingWebhookPath(adapter.id)
+  };
+}
+
+const unauthorizedTracking = (res) => res.status(401).json({ success: false, message: 'Not authorised.' });
+
+app.post('/api/integrations/tracking/:provider/webhook', trackingIpLimiter, (req, res, next) => {
+  const key = readTrackingKey(req);
+  if (!TRACKING_KEY_RE.test(key)) return unauthorizedTracking(res);
+  req.trackingKeyHash = rateLimitKey(key);
+  return trackingLimiter(req, res, next);
+}, async (req, res) => {
+  try {
+    const provider = String(req.params.provider);
+    const adapter = trackingAdapters.get(provider);
+    // A provider switched off on this server answers like an unknown one.
+    if (!adapter || !trackingAdapters.enabled(provider)) return res.status(404).json({ success: false, message: 'Not found.' });
+    const connection = await trackingDb.findTrackingConnectionByKeyHash(provider, req.trackingKeyHash);
+    if (!connection || !connection.enabled) return unauthorizedTracking(res);
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!raw.length) return res.status(400).json({ success: false, message: 'Empty body.' });
+    if (!adapter.verify({ rawBody: raw, headers: req.headers, secrets: trackingSecrets(connection) })) return unauthorizedTracking(res);
+    const text = raw.toString('utf8');
+    try {
+      JSON.parse(text);
+    } catch (_) {
+      return res.status(400).json({ success: false, message: 'The body is not JSON.' });
+    }
+    // Any tenantId in the body is ignored: the company is the one that owns this key.
+    const tenantId = connection.tenantId;
+    const payloadId = await trackingDb.saveTrackingPayload(tenantId, provider, text);
+    await jobQueue.enqueue({
+      tenantId, kind: 'tracking.webhook', lane: `tracking:${provider}`, payload: { tenantId, provider, payloadId },
+      idempotencyKey: `tracking-payload:${payloadId}`, maxAttempts: 5
+    });
+    return res.status(202).json({ success: true, accepted: true });
+  } catch (error) {
+    return sendError(res, error, 'The notification could not be accepted.', 'tracking webhook');
+  }
+});
+
+app.get('/api/settings/tracking', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  try {
+    const connections = await trackingDb.listTrackingConnections(req.user.tenantId);
+    const providers = trackingAdapters.IDS.map((id) => trackingView(trackingAdapters.get(id), connections.find((item) => item.provider === id)));
+    return res.json({ success: true, providers });
+  } catch (error) {
+    return sendError(res, error, 'Tracking settings unavailable.', 'tracking settings');
+  }
+});
+
+function readTrackingSecret(value, label, res) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string' || value.trim().length < 16 || value.length > 500) {
+    res.status(400).json({ success: false, message: `${label} must be 16 to 500 characters.` });
+    return false;
+  }
+  return value.trim();
+}
+
+const trackingProvider = (req, res) => {
+  const adapter = trackingAdapters.get(String(req.params.provider));
+  if (!adapter) {
+    res.status(404).json({ success: false, message: 'Unknown tracking provider.' });
+    return null;
+  }
+  return adapter;
+};
+
+// Creates or changes this company's connection. The webhook key is shown once, when the connection is created.
+app.put('/api/settings/tracking/:provider', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  try {
+    const adapter = trackingProvider(req, res);
+    if (!adapter) return null;
+    const body = req.body || {};
+    const apiToken = readTrackingSecret(body.apiToken, 'The API token', res);
+    if (apiToken === false) return null;
+    const signingSecret = readTrackingSecret(body.signingSecret, 'The signing secret', res);
+    if (signingSecret === false) return null;
+    if (body.enabled !== undefined && typeof body.enabled !== 'boolean') return res.status(400).json({ success: false, message: 'enabled must be true or false.' });
+    const current = await trackingDb.getTrackingConnection(req.user.tenantId, adapter.id);
+    const values = { ...(current?.secrets || {}) };
+    if (apiToken !== undefined) { if (apiToken) values.apiToken = apiToken; else delete values.apiToken; }
+    if (signingSecret !== undefined) { if (signingSecret) values.signingSecret = signingSecret; else delete values.signingSecret; }
+    if (adapter.signatureHeader && !values.signingSecret) {
+      return res.status(400).json({ success: false, message: `${adapter.name} signs its webhooks: add the signing secret you set there.` });
+    }
+    const key = current ? null : newTrackingKey();
+    const saved = await trackingDb.saveTrackingConnection(req.user.tenantId, adapter.id, { keyHash: key ? rateLimitKey(key) : undefined, secrets: values, enabled: body.enabled });
+    audit(req, current ? 'tracking.connection_changed' : 'tracking.connection_created', adapter.id);
+    return res.status(current ? 200 : 201).json({
+      success: true, provider: trackingView(adapter, saved),
+      ...(key ? { webhookKey: key, webhookUrl: `${PUBLIC_URL || ''}${trackingWebhookPath(adapter.id)}?key=${key}` } : {})
+    });
+  } catch (error) {
+    return sendError(res, error, 'Tracking settings could not be saved.', 'tracking settings');
+  }
+});
+
+// what = 'key': a new webhook key (the old one stops at once). what = 'secret': a new signing secret; the previous
+// one is still accepted for TRACKING_SECRET_GRACE_HOURS, so the provider can be switched over without losing events.
+app.post('/api/settings/tracking/:provider/rotate', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  try {
+    const adapter = trackingProvider(req, res);
+    if (!adapter) return null;
+    const current = await trackingDb.getTrackingConnection(req.user.tenantId, adapter.id);
+    if (!current) return res.status(404).json({ success: false, message: 'Connect the provider first.' });
+    const what = req.body?.what;
+    if (what === 'key') {
+      const key = newTrackingKey();
+      const saved = await trackingDb.saveTrackingConnection(req.user.tenantId, adapter.id, { keyHash: rateLimitKey(key) });
+      audit(req, 'tracking.key_rotated', adapter.id);
+      return res.json({ success: true, provider: trackingView(adapter, saved), webhookKey: key, webhookUrl: `${PUBLIC_URL || ''}${trackingWebhookPath(adapter.id)}?key=${key}` });
+    }
+    if (what === 'secret') {
+      if (!adapter.signatureHeader) return res.status(400).json({ success: false, message: `${adapter.name} webhooks are not signed; rotate the key instead.` });
+      const signingSecret = readTrackingSecret(req.body.signingSecret, 'The signing secret', res);
+      if (signingSecret === false) return null;
+      if (!signingSecret) return res.status(400).json({ success: false, message: 'Send the new signing secret.' });
+      const values = { ...current.secrets, previousSigningSecret: current.secrets.signingSecret, signingSecret };
+      const saved = await trackingDb.saveTrackingConnection(req.user.tenantId, adapter.id, { secrets: values, rotated: true });
+      audit(req, 'tracking.secret_rotated', adapter.id);
+      return res.json({ success: true, provider: trackingView(adapter, saved), previousAcceptedForHours: TRACKING_SECRET_GRACE_HOURS });
+    }
+    return res.status(400).json({ success: false, message: 'what must be "key" or "secret".' });
+  } catch (error) {
+    return sendError(res, error, 'Could not rotate.', 'tracking rotate');
+  }
+});
+
+app.delete('/api/settings/tracking/:provider', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  try {
+    const adapter = trackingProvider(req, res);
+    if (!adapter) return null;
+    if (!(await trackingDb.deleteTrackingConnection(req.user.tenantId, adapter.id))) return res.status(404).json({ success: false, message: 'Not connected.' });
+    audit(req, 'tracking.connection_deleted', adapter.id);
+    return res.json({ success: true });
+  } catch (error) {
+    return sendError(res, error, 'Could not disconnect.', 'tracking delete');
+  }
+});
+
+// The provider events of a load, with what each did (applied / recorded / stale / unmatched).
+app.get('/api/shipments/:id/tracking-events', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
+  try {
+    const shipment = await getShipment(req.user.tenantId, shipmentId);
+    if (!shipment) return res.status(404).json({ success: false, message: 'Shipment not found.' });
+    return res.json({ success: true, events: await trackingDb.listTrackingEvents(req.user.tenantId, shipmentId) });
+  } catch (error) {
+    return sendError(res, error, 'Tracking events unavailable.', 'tracking events');
   }
 });
 

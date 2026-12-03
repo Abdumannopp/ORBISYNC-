@@ -89,6 +89,7 @@ npm run migrate -- down 1
 | `0016_ai_provider` | The provider a company agreed to; the provider of each AI call | Yes |
 | `0018_ai_reviews` | AI reviews: one row per document or order text read by an agent (the proposal, its state, who confirmed it) | Only while no review is confirmed |
 | `0017_tenant_module_flags` | `tenants.enabled_modules` (JSON of the optional modules). NULL = legacy full access; new companies get the core only | Yes |
+| `0019_tracking_events` | Container tracking: provider connections (encrypted secrets, hashed webhook key), raw payloads, canonical events; external-OCR consent on companies | Only while `tracking_events` is empty |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.

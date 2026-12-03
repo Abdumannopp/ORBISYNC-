@@ -21,6 +21,10 @@ VEYRA uses **one** AI provider: **Google Gemini** (Gemini API), model **`gemini-
   After the upgrade every company's AI data sharing shows "not allowed" for Google Gemini until its administrator agrees
   again (Team & settings shows the old and the new provider). The `ai_calls` ledger records the provider of each call.
 
+## 0b. The three actions (what people use)
+
+In a load window (Shipments) the **Actions** bar has: **Analyse document** (VAULT for a paper on the load, FLOW for an order text — kept apart: FLOW only drafts a new load, VAULT only compares with an existing one), **Delay & risk** (SENTINEL rules + GPS + off-route; "no data" without GPS) and **Prepare message** (RELAY). An AI reading is stored as a review (`ai_reviews`) and shown side by side with its source: certainty per field or `unknown`, differences from the load, every field editable. Nothing is saved, created or sent until a person confirms. The same document or text is read once (asking again returns the same review); a failed reading is not retried automatically. The `#/agents` page is the hub: the three actions, the latest readings, and the agents as the advanced view.
+
 ## 1. One gateway for every model call
 
 All model calls go through `ai/gateway.js`: the FLOW and VAULT screens, the automatic NEXUS work on incoming email and

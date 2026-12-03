@@ -173,6 +173,8 @@ const flowAgent = require('./agents/flow');
 const scoutAgent = require('./agents/scout');
 const relayAgent = require('./agents/relay');
 const vaultAgent = require('./agents/vault');
+const documentReview = require('./lib/document-review');
+const aiReviews = require('./lib/ai-reviews');
 const routeAgent = require('./agents/route');
 const pulseAgent = require('./agents/pulse');
 const sentinelAgent = require('./agents/sentinel');
@@ -354,7 +356,9 @@ app.use((req, res, next) => {
     "font-src 'self' https://fonts.gstatic.com",
     `img-src 'self' data:${paddleOn ? ' https://cdn.paddle.com' : ''}`,
     `connect-src 'self'${paddleOn ? ' https://*.paddle.com' : ''}`,
-    `frame-src ${paddleOn ? paddleFrames : "'none'"}`,
+    // 'self' only for VEYRA's own document viewer (the file route answers ?inline=1 with frame-ancestors 'self');
+    // every other page still sends frame-ancestors 'none' and X-Frame-Options DENY.
+    `frame-src ${paddleOn ? `${paddleFrames} 'self'` : "'self'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -2867,6 +2871,16 @@ app.get('/api/shipments/:id/documents/:docId/file', authMiddleware, requirePermi
   try {
     const file = await getDocumentFile(req.user.tenantId, shipmentId, docId);
     if (!file) return res.status(404).json({ success: false, message: 'Document not found.' });
+    // ?inline=1: shown inside VEYRA's own review window (side by side with the fields). Only the checked file types
+    // (PDF, JPEG, PNG, WebP) are stored; the answer may be framed by VEYRA itself and runs no script.
+    if (req.query.inline === '1' && ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.mime)) {
+      res.setHeader('Content-Disposition', `inline; filename="${String(file.filename).replace(/[^\w.\- ]/g, '_')}"`);
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'");
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.type(file.mime);
+      return res.send(file.content);
+    }
     res.attachment(file.filename);
     res.type(file.mime);
     return res.send(file.content);
@@ -2898,6 +2912,201 @@ app.post('/api/shipments/:id/documents/:docId/extract', authMiddleware, requireP
     return res.status(202).json({ success: true, status: 'pending' });
   } catch (error) {
     return sendError(res, error, 'Document could not be read.', 'document extract');
+  }
+});
+
+/* =========================================================
+   STAGE 2: three actions for people — Analyse document, Delay & risk, Prepare message
+   The agents (FLOW, VAULT, SENTINEL, RELAY, NEXUS) are unchanged; these routes put them behind clear actions.
+   Nothing here creates a load, changes a price or a status, or sends a message: a person confirms each step.
+   ========================================================= */
+aiReviews.configure({ flowSettings: async (tenantId) => flowSettings(await regionOf(tenantId)) });
+
+// Checked before a reading is queued, so the person gets a clear answer now (and no job is queued that cannot run).
+async function aiPrecheck(req, res, units = 1) {
+  if (!aiGateway.isEnabled()) {
+    res.status(503).json({ success: false, code: 'AI_OFF', message: `AI is not configured. ${aiGateway.providerStatus().problem || ''} You can still fill everything by hand.`.trim() });
+    return false;
+  }
+  const available = await aiGateway.availability(req.user.tenantId, { userId: req.user.id, units });
+  if (available.ok) return true;
+  if (available.code === 'AI_QUOTA_EXCEEDED') sendError(res, available.error, 'AI limit reached.', 'ai review');
+  else res.status(available.code === 'AI_CONSENT_REQUIRED' ? 403 : 503).json({ success: false, code: available.code, message: `${available.reason} You can still fill everything by hand.` });
+  return false;
+}
+
+// "Analyse document": starts (or returns) the reading of one source. 202 while it runs; the same source gives the
+// same review, so double clicks and repeated requests cost one AI call. { force: true } reads the same source again.
+//   VAULT: { kind: 'vault', shipmentId, documentId }        FLOW: { kind: 'flow', inboxId } or { kind: 'flow', text }
+app.post('/api/ai/reviews', authMiddleware, needsPlan('ai'), async (req, res) => {
+  const kind = req.body?.kind;
+  try {
+    let source;
+    if (kind === 'vault') {
+      if (!hasPermission(req.user, 'shipments:document')) return res.status(403).json({ success: false, message: 'Forbidden: missing shipments:document permission.' });
+      if (!(await modulesOf(req)).vault_ai) return moduleDisabled(res, 'vault_ai');
+      const shipmentId = parseShipmentId(req.body?.shipmentId);
+      const documentId = Number(req.body?.documentId);
+      if (!shipmentId || !Number.isInteger(documentId) || documentId <= 0) return res.status(400).json({ success: false, message: 'shipmentId and documentId are required.' });
+      if (!(await getShipment(req.user.tenantId, shipmentId))) return res.status(404).json({ success: false, message: 'Document not found.' });
+      source = { kind, shipmentId, documentId };
+    } else if (kind === 'flow') {
+      if (!hasPermission(req.user, 'shipments:create')) return res.status(403).json({ success: false, message: 'Forbidden: missing shipments:create permission.' });
+      const inboxId = req.body?.inboxId === undefined || req.body?.inboxId === null ? null : Number(req.body.inboxId);
+      if (inboxId !== null && (!Number.isInteger(inboxId) || inboxId <= 0)) return res.status(400).json({ success: false, message: 'inboxId must be an id.' });
+      if (inboxId === null && typeof req.body?.text !== 'string') return res.status(400).json({ success: false, message: 'Send the order text, or the id of an inbox email.' });
+      source = inboxId ? { kind, inboxId } : { kind, text: req.body.text };
+    } else {
+      return res.status(400).json({ success: false, message: 'kind must be "vault" (a document on a load) or "flow" (an order text).' });
+    }
+    if (!(await aiPrecheck(req, res))) return null;
+    const { review, started } = await aiReviews.request(req.user.tenantId, req.user.id, source, { force: req.body?.force === true });
+    return res.status(started ? 202 : 200).json({ success: true, started, review });
+  } catch (error) {
+    return sendError(res, error, 'The analysis could not be started.', 'ai review');
+  }
+});
+
+app.get('/api/ai/reviews', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  try {
+    return res.json({ success: true, reviews: (await coldChainDb.listReviews(req.user.tenantId, { limit: req.query.limit })).map(({ result, ...summary }) => summary) });
+  } catch (error) {
+    return sendError(res, error, 'Reviews unavailable.', 'ai reviews');
+  }
+});
+
+app.get('/api/ai/reviews/:id', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  try {
+    const review = await coldChainDb.getReview(req.user.tenantId, positiveId(req.params.id));
+    if (!review) return res.status(404).json({ success: false, message: 'Review not found.' });
+    return res.json({ success: true, review });
+  } catch (error) {
+    return sendError(res, error, 'Review unavailable.', 'ai review');
+  }
+});
+
+// The person checked a VAULT reading (and maybe corrected it): only now is anything saved, checked by the same rules
+// as an AI answer. A FLOW review is never "confirmed" here: its draft goes into the New Shipment form instead.
+app.post('/api/ai/reviews/:id/confirm', authMiddleware, requirePermission('shipments:document'), async (req, res) => {
+  try {
+    const review = await coldChainDb.getReview(req.user.tenantId, positiveId(req.params.id));
+    if (!review) return res.status(404).json({ success: false, message: 'Review not found.' });
+    if (review.kind !== 'vault') return res.status(400).json({ success: false, message: 'An order draft is used in the New Shipment form; nothing is saved from here.' });
+    if (review.status !== 'ready') return res.status(409).json({ success: false, message: `This review is ${review.status}; only a finished reading can be confirmed.` });
+    if (!(await modulesOf(req)).vault_ai) return moduleDisabled(res, 'vault_ai');
+    const input = req.body?.fields;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return res.status(400).json({ success: false, message: 'Send { "fields": { ... } }.' });
+    const shipmentId = Number(String(review.shipmentId).replace(/\D/g, ''));
+    const [shipment, document] = await Promise.all([getShipment(req.user.tenantId, shipmentId), getDocument(req.user.tenantId, shipmentId, review.documentId)]);
+    if (!shipment || !document) return res.status(404).json({ success: false, message: 'Document not found.' });
+    const transport = Boolean(vaultAgent.TRANSPORT_DOC_MODES[document.type]);
+    const allowed = (transport ? documentReview.TRANSPORT_ROWS : documentReview.CMR_ROWS).map(([key]) => key);
+    const unknown = Object.keys(input).filter((key) => !allowed.includes(key) && key !== 'weightUnit');
+    if (unknown.length) return res.status(400).json({ success: false, message: `Unknown field(s): ${unknown.slice(0, 5).join(', ')}.` });
+    const value = (key) => (typeof input[key] === 'string' ? input[key].trim() : input[key]) ?? null;
+    const raw = {};
+    for (const key of allowed) raw[key] = value(key) === '' ? null : value(key);
+    let fields;
+    let comparison;
+    if (transport) {
+      const list = (text) => (text ? String(text).split(/[,;\n]+/).map((item) => item.trim()).filter(Boolean) : []);
+      raw.containerNumbers = list(raw.containerNumbers);
+      raw.wagonNumbers = list(raw.wagonNumbers);
+      raw.grossWeight = raw.grossWeightKg;
+      raw.weightUnit = raw.grossWeightKg === null ? null : 'kg';
+      fields = vaultAgent.validateTransport(raw, document.type);
+      const mode = vaultAgent.TRANSPORT_DOC_MODES[document.type];
+      const legs = (await getShipmentLegs(req.user.tenantId, shipmentId))?.legs || [];
+      const leg = legs.find((item) => item.id && item.id === document.legId) || legs.find((item) => item.id && item.mode === mode) || null;
+      comparison = leg ? vaultAgent.compareWithLeg(fields, leg, shipment) : { checks: [], mismatches: 0 };
+    } else {
+      raw.weightUnit = value('weightUnit') || null;
+      if (typeof raw.signedByConsignee === 'string') raw.signedByConsignee = raw.signedByConsignee === 'true' ? true : raw.signedByConsignee === 'false' ? false : null;
+      fields = vaultAgent.validateExtraction(raw, flowSettings(req.user.region));
+      comparison = vaultAgent.compareWithShipment(fields, shipment, { type: document.type });
+    }
+    // A value the person typed that the rules cannot read is not dropped silently: the save is refused.
+    const rejected = allowed.filter((key) => {
+      if (raw[key] === null || raw[key] === undefined || (Array.isArray(raw[key]) && !raw[key].length)) return false;
+      if (key === 'grossWeight') return fields.grossWeight === null && !fields.weightUnitAssumed;
+      if (key === 'grossWeightKg') return fields.grossWeightKg === null;
+      if (key === 'containerNumbers' || key === 'wagonNumbers') return (fields[key] || []).length === 0;
+      return fields[key] === null || fields[key] === undefined;
+    });
+    if (rejected.length) return res.status(400).json({ success: false, code: 'FIELDS_INVALID', fields: rejected, message: `Please check: ${rejected.join(', ')}.` });
+    if (!(await coldChainDb.updateReview(req.user.tenantId, review.id, { status: 'confirmed', confirmedBy: req.user.id }, { from: ['ready'] }))) {
+      return res.status(409).json({ success: false, message: 'This review was confirmed or discarded meanwhile.' });
+    }
+    delete fields.fieldConfidence;
+    const saved = { ...fields, confirmed: { by: req.user.name, byId: req.user.id, at: new Date().toISOString(), reviewId: review.id } };
+    await updateDocumentExtraction(req.user.tenantId, document.id, { status: 'done', extracted: saved, comparison, error: null });
+    audit(req, 'document.confirm', `${document.filename} on SHP-${shipmentId}: checked and saved (${comparison.mismatches || 0} difference(s) from the load)`);
+    return res.json({ success: true, saved: true, extracted: saved, comparison });
+  } catch (error) {
+    return sendError(res, error, 'The document could not be saved.', 'ai review confirm');
+  }
+});
+
+app.post('/api/ai/reviews/:id/discard', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  try {
+    const review = await coldChainDb.getReview(req.user.tenantId, positiveId(req.params.id));
+    if (!review) return res.status(404).json({ success: false, message: 'Review not found.' });
+    const done = await coldChainDb.updateReview(req.user.tenantId, review.id, { status: 'discarded' }, { from: ['ready', 'failed'] });
+    if (!done) return res.status(409).json({ success: false, message: `This review is ${review.status}.` });
+    return res.json({ success: true });
+  } catch (error) {
+    return sendError(res, error, 'Review could not be discarded.', 'ai review discard');
+  }
+});
+
+// "Delay & risk": SENTINEL's rules for this load, its last GPS position and (when the map service is on and the lane
+// is cached) how far the truck is from the road. Read only. No position is ever guessed: without GPS it says so.
+app.get('/api/shipments/:id/risk', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
+  try {
+    const load = await coldChainDb.getSentinelLoad(req.user.tenantId, shipmentId);
+    if (!load) return res.status(404).json({ success: false, message: 'Shipment not found.' });
+    const now = Date.now();
+    const seen = load.lastGpsAt ? Date.parse(`${String(load.lastGpsAt).replace(' ', 'T')}Z`) : NaN;
+    const gps = load.lastLat === null || load.lastLat === undefined
+      ? { status: 'no_data', text: 'No GPS data for this load. No position is shown or estimated.' }
+      : { status: now - seen > 6 * 3600000 ? 'stale' : 'fresh', lat: Number(load.lastLat), lng: Number(load.lastLng), at: load.lastGpsAt, ageHours: Number.isNaN(seen) ? null : Math.round((now - seen) / 360000) / 10 };
+    let route = { status: 'no_data', text: 'Off-route check needs a fresh GPS position, the map service and the lane on the map.' };
+    if (load.legMode === 'multi') {
+      route = { status: 'not_applicable', text: 'A load with several legs is checked per leg below.' };
+    } else if (gps.status === 'fresh' && load.status === 'In Transit') {
+      const [annotated] = await geo.annotateOffRoute([{ ...load }]);
+      if (Number.isFinite(annotated.offRouteKm)) route = { status: 'checked', offRouteKm: annotated.offRouteKm, limitKm: geo.offRouteKm() };
+    }
+    const risks = load.legMode === 'multi' ? [] : sentinelAgent.assessLoad({ ...load, offRouteKm: route.offRouteKm }, { staleHours: STALE_TRACKING_HOURS, offRouteKm: geo.offRouteKm() });
+    const legs = load.legMode === 'multi'
+      ? ((await getShipmentLegs(req.user.tenantId, shipmentId))?.legs || []).map((leg) => ({ id: leg.id, sequence: leg.sequence, mode: leg.mode, status: leg.status, eta: leg.eta, lastLocation: leg.lastLocation, lastTrackedAt: leg.lastTrackedAt, issues: leg.timing?.issues || [] }))
+      : [];
+    return res.json({
+      success: true, shipmentId: `SHP-${shipmentId}`, status: load.status, checkedAt: new Date(now).toISOString(),
+      risks, legs, gps, route, lastReported: load.lastLocation || null
+    });
+  } catch (error) {
+    return sendError(res, error, 'Risk check unavailable.', 'shipment risk');
+  }
+});
+
+// The person read the risks and wants a follow-up: one task per load and risk (the same NEXUS task kind and dedupe).
+app.post('/api/shipments/:id/risk/task', authMiddleware, requirePermission('shipments:status'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  const type = typeof req.body?.type === 'string' ? req.body.type : '';
+  if (!shipmentId || !/^[a-z_]{3,40}$/.test(type)) return res.status(400).json({ success: false, message: 'shipment and risk type are required.' });
+  try {
+    const load = await coldChainDb.getSentinelLoad(req.user.tenantId, shipmentId);
+    if (!load) return res.status(404).json({ success: false, message: 'Shipment not found.' });
+    const risk = sentinelAgent.assessLoad(load, { staleHours: STALE_TRACKING_HOURS, offRouteKm: geo.offRouteKm() }).find((item) => item.type === type);
+    if (!risk) return res.status(409).json({ success: false, message: 'This risk is not there any more.' });
+    const result = await coldChainDb.createTask(req.user.tenantId, { kind: 'risk', title: risk.title, shipmentId, dedupeKey: `risk:${type}:${shipmentId}`, payload: { type, severity: risk.severity, advice: risk.advice } });
+    audit(req, 'shipment.risk_task', `SHP-${shipmentId}: follow-up for "${type}"`);
+    return res.json({ success: true, created: Boolean(result.created) });
+  } catch (error) {
+    return sendError(res, error, 'Task could not be created.', 'risk task');
   }
 });
 

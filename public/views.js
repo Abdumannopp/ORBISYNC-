@@ -2200,7 +2200,35 @@
         : el('p', { class: 'muted', text: 'Nothing is waiting. New orders, bookings and late trucks will appear here.' }),
       el('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => navigate('inbox') }, 'Open Inbox & tasks')
     ]);
-    container.replaceChildren(kpis, cards, el('div', { class: 'analytics-grid two' }, [riskCard, taskCard]));
+    // The action hub: what people use every day (the three actions), and the latest documents and orders read by AI.
+    // The agents themselves stay below, as the advanced view.
+    const reviews = await api('/api/ai/reviews?limit=8').then((data) => data.reviews || []).catch(() => []);
+    if (state.view !== 'agents') return;
+    const REVIEW_STATE = { queued: 'Waiting', running: 'Reading…', ready: 'Ready to check', failed: 'Failed', confirmed: 'Saved by a person', discarded: 'Discarded' };
+    const hub = el('div', { class: 'card panel-card action-hub' }, [
+      el('div', { class: 'mini-head' }, el('span', {}, [el('strong', { text: 'Three actions' }), el('small', { text: 'Open a load (Shipments) and use the Actions bar. Nothing is sent, created or changed without your OK.' })])),
+      el('ul', { class: 'activity-list' }, [
+        ['Analyse document', 'A CMR, POD, B/L, AWB or rail note on a load (VAULT), or an order text for a new load (FLOW). Source and fields side by side.'],
+        ['Delay & risk', 'SENTINEL\'s checks for one load with its last GPS position. Without GPS it says "no data".'],
+        ['Prepare message', 'RELAY drafts a message to the customer or the carrier. You check it, then send.']
+      ].map(([title, text]) => el('li', {}, [el('span', { class: 'activity-dot' }), el('span', {}, [el('strong', { text: title }), el('small', { class: 'muted', text })])]))),
+      el('div', { class: 'detail-actions' }, [
+        el('button', { class: 'btn btn-primary small', type: 'button', onclick: () => navigate('shipments') }, 'Open Shipments'),
+        can('shipments:create') && window.VeyraActions ? el('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => window.VeyraActions.analyseOrderText() }, 'Analyse order text') : null
+      ]),
+      el('strong', { text: 'Latest readings' }),
+      reviews.length
+        ? el('ul', { class: 'activity-list' }, reviews.map((review) => el('li', {}, [
+          el('span', { class: 'activity-dot' }),
+          el('span', {}, [
+            el('strong', { text: `${review.kind === 'vault' ? `Document · ${review.shipmentId}` : 'Order text (FLOW)'} — ${REVIEW_STATE[review.status] || review.status}` }),
+            el('small', { class: 'muted', text: `${review.requestedByName || 'Automatic'} · ${typeof formatTimestamp === 'function' ? formatTimestamp(review.updatedAt) : review.updatedAt}` })
+          ])
+        ])))
+        : el('p', { class: 'muted', text: 'No document or order has been analysed yet.' })
+    ]);
+    const advanced = el('details', { class: 'agents-advanced' }, [el('summary', { text: 'Advanced: the agents behind the actions' }), cards]);
+    container.replaceChildren(hub, kpis, advanced, el('div', { class: 'analytics-grid two' }, [riskCard, taskCard]));
   }
 
   /* =========================================================

@@ -295,6 +295,8 @@ Migration 0013 adds the customs and dangerous-goods record per load. It can be r
 
 **Switch to Google Gemini (no migration):** OpenRouter, OpenAI and Anthropic are no longer supported. Set `GEMINI_API_KEY` in Railway Variables (and remove `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `AI_PROVIDER` if set). After the deploy, every company admin must allow AI data sharing again: consents given for OpenRouter do not cover Google.
 
+Migration 0018 adds the `ai_reviews` table (the readings people check in the three actions). It can be reversed only while no review is confirmed. **Take a backup before deploying.**
+
 Migration 0017 adds the tenant module flags (`tenants.enabled_modules`, reversible). **Take a backup before deploying.** Existing companies keep every function (the column stays empty = legacy full access); an administrator can switch off what the company does not use in Team & settings → Modules. Companies created after the upgrade start with the core modules only (Shipments, Tracking, Quotes, Carriers, Inbox, Analytics) and switch on the optional ones.
 
 Migration 0016 records which AI provider each company agreed to and which provider answered each AI call (reversible). Existing consents are kept for OpenRouter. **Take a backup before deploying.** If you then set `AI_PROVIDER` to another provider, companies must allow sharing again in Team & settings.

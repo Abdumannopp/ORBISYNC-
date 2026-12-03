@@ -26,6 +26,16 @@ This guide needs no technical knowledge. It explains how to take one load in VEY
    - If something goes wrong: **Exception**.
    - If a booked truck is cancelled before pickup: Dispatched → **Cancelled**.
 
+## Three actions in the load window
+
+Open a load: the **Actions** bar has three buttons. AI never creates a load, changes a price or status, or sends a message by itself; you confirm each step.
+
+- **Analyse document**: AI reads a CMR, proof of delivery, B/L, AWB or rail note on the load. The paper is on the left, the fields on the right: yellow = AI is less than 85% sure, red = below 50% or different from the load, "unknown" = AI gave no certainty. Correct what is wrong and press **Save** (or **Discard**). Analysing the same file again shows the same result at no extra cost; **Read again** reads it anew. For a customer's message, use **Analyse order text** on the Shipments page: it fills a draft into the New Shipment form, and you press **Create**.
+- **Delay & risk**: the risk checks for this load and its last GPS position. Without GPS it says "no data" — it never guesses where the truck is. **Create follow-up task** puts it in Inbox & tasks.
+- **Prepare message**: a message to the customer or the carrier, from the load's details. Edit it; **Send…** shows the final text and sends only when you press OK. Without Twilio, copy the text and send it yourself.
+
+If AI is off, not allowed for your company or over its limit, the window says so, and you can always fill the form or check the paper by hand.
+
 ## Modules: keep the menu to what you use
 
 In **Team & settings → Modules** (always in the left menu) an administrator chooses the optional parts of VEYRA: multi-leg loads (with rail, ocean, air, warehouse and last mile), cold chain, customs & dangerous goods, document reading by AI and automations. The core (shipments, tracking, quotes, carriers, inbox, analytics) is always on.

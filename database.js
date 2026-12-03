@@ -1182,6 +1182,43 @@ const MIGRATIONS = [
     down: async () => {
       await run('ALTER TABLE tenants DROP COLUMN enabled_modules');
     }
+  },
+  {
+    id: '0018_ai_reviews',
+    name: 'AI reviews: one row per document or order text read by an agent, waiting for a person to check it',
+    transactional: false,
+    up: async (tx) => {
+      // kind: 'vault' (a load's document, compared with the load) or 'flow' (order text, a draft for a NEW load).
+      // source_key identifies exactly what was read (document id + its content hash, or the text's hash): the same
+      // source is read once; asking again returns the same review (no second AI call). The AI answer is kept here as
+      // a proposal; nothing on a load changes until a person confirms it.
+      await run(`
+        CREATE TABLE IF NOT EXISTS ai_reviews (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+          kind TEXT NOT NULL,
+          source_key TEXT NOT NULL,
+          shipment_id INTEGER,
+          document_id INTEGER,
+          inbox_id INTEGER,
+          status TEXT NOT NULL DEFAULT 'queued',
+          result_json TEXT,
+          error TEXT,
+          requested_by INTEGER REFERENCES users(id),
+          confirmed_by INTEGER REFERENCES users(id),
+          confirmed_at TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+          updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_reviews_source ON ai_reviews (tenant_id, kind, source_key)');
+      if (isPostgres) await protectTenantTable(tx, 'ai_reviews');
+    },
+    down: async () => {
+      const kept = await get("SELECT COUNT(*) AS total FROM ai_reviews WHERE status = 'confirmed'");
+      if (Number(kept?.total) > 0) throw new Error('0018_ai_reviews cannot be reversed while confirmed reviews exist. Restore the backup taken before the upgrade.');
+      await run('DROP TABLE IF EXISTS ai_reviews');
+    }
   }
 ];
 
@@ -3234,6 +3271,29 @@ async function listDocuments(tenantId, shipmentId) {
 }
 
 // The stored file itself (for download and for reading by VAULT).
+// The content hash of a stored document (part of an AI review's idempotency key).
+async function getDocumentHash(tenantId, id) {
+  return (await get('SELECT sha256 FROM documents WHERE id = ? AND tenant_id = ?', [id, assertTenant(tenantId)]))?.sha256 || null;
+}
+
+// One open load in the shape SENTINEL reads (as listSentinelLoads), for the "Delay & risk" check of that load.
+async function getSentinelLoad(tenantId, shipmentId) {
+  assertTenant(tenantId);
+  return get(
+    `SELECT id, tenant_id AS tenantId, customer, origin, destination, pickup, delivery, status, carrier_id AS carrierId, leg_mode AS legMode,
+       driver_phone AS driverPhone, truck_plate AS truckPlate, eta, ${LAST_SIGN_OF_LIFE} AS lastSignOfLife,
+       (SELECT phone FROM carriers WHERE carriers.id = shipments.carrier_id) AS carrierPhone,
+       (SELECT lat FROM tracking_updates WHERE tracking_updates.shipment_id = shipments.id AND source = 'gps' AND lat IS NOT NULL ORDER BY id DESC LIMIT 1) AS lastLat,
+       (SELECT lng FROM tracking_updates WHERE tracking_updates.shipment_id = shipments.id AND source = 'gps' AND lat IS NOT NULL ORDER BY id DESC LIMIT 1) AS lastLng,
+       (SELECT created_at FROM tracking_updates WHERE tracking_updates.shipment_id = shipments.id AND source = 'gps' AND lat IS NOT NULL ORDER BY id DESC LIMIT 1) AS lastGpsAt,
+       (SELECT location FROM tracking_updates WHERE tracking_updates.shipment_id = shipments.id ORDER BY id DESC LIMIT 1) AS lastLocation,
+       (SELECT COUNT(*) FROM messages WHERE messages.shipment_id = shipments.id
+          AND messages.delivery_status IN ('failed', 'undelivered') AND messages.created_at >= datetime('now', '-2 days')) AS failedMessages
+     FROM shipments WHERE id = ? AND tenant_id = ?`,
+    [shipmentId, tenantId]
+  );
+}
+
 async function getDocumentFile(tenantId, shipmentId, id) {
   const row = await get(
     'SELECT id, filename, mime, doc_type AS type, content, storage_key FROM documents WHERE id = ? AND shipment_id = ? AND tenant_id = ?',
@@ -3867,6 +3927,62 @@ async function setEnabledModules(tenantId, changes) {
   const row = await get('SELECT enabled_modules AS modules FROM tenants WHERE id = ?', [tenantId]);
   await run('UPDATE tenants SET enabled_modules = ? WHERE id = ?', [modulesLib.nextStored(row?.modules ?? null, changes), tenantId]);
   return getEnabledModules(tenantId);
+}
+
+/* ---------- AI reviews (stage 2): an agent's reading, waiting for a person ---------- */
+const REVIEW_SELECT = `SELECT r.id, r.kind, r.source_key AS sourceKey, r.shipment_id AS shipmentId, r.document_id AS documentId, r.inbox_id AS inboxId,
+  r.status, r.result_json AS resultJson, r.error, r.requested_by AS requestedBy, r.confirmed_at AS confirmedAt, r.created_at AS createdAt,
+  r.updated_at AS updatedAt, requester.name AS requestedByName, confirmer.name AS confirmedByName
+  FROM ai_reviews r LEFT JOIN users requester ON requester.id = r.requested_by LEFT JOIN users confirmer ON confirmer.id = r.confirmed_by`;
+function mapReview(row) {
+  if (!row) return null;
+  let result = null;
+  try {
+    result = row.resultJson ? JSON.parse(row.resultJson) : null;
+  } catch (_) {
+    result = null;
+  }
+  const { resultJson, ...rest } = row;
+  return { ...rest, shipmentId: rest.shipmentId ? `SHP-${rest.shipmentId}` : null, result };
+}
+
+// Returns { review, created }. The same source (kind + source_key) gives the same row: no second reading.
+async function findOrCreateReview(tenantId, { kind, sourceKey, shipmentId = null, documentId = null, inboxId = null, requestedBy = null }) {
+  assertTenant(tenantId);
+  const inserted = await run(
+    'INSERT OR IGNORE INTO ai_reviews (tenant_id, kind, source_key, shipment_id, document_id, inbox_id, requested_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [tenantId, kind, sourceKey, shipmentId, documentId, inboxId, requestedBy]
+  );
+  const review = mapReview(await get(`${REVIEW_SELECT} WHERE r.tenant_id = ? AND r.kind = ? AND r.source_key = ?`, [tenantId, kind, sourceKey]));
+  return { review, created: inserted.changes === 1 };
+}
+
+async function getReview(tenantId, id) {
+  assertTenant(tenantId);
+  return mapReview(await get(`${REVIEW_SELECT} WHERE r.id = ? AND r.tenant_id = ?`, [id, tenantId]));
+}
+
+async function listReviews(tenantId, { limit = 50 } = {}) {
+  assertTenant(tenantId);
+  return (await all(`${REVIEW_SELECT} WHERE r.tenant_id = ? ORDER BY r.id DESC LIMIT ?`, [tenantId, Math.min(Math.max(Number(limit) || 50, 1), 200)])).map(mapReview);
+}
+
+// fields: status, result (object), error, requestedBy, confirmedBy. Only moves from the states given in `from`
+// (for example a reading is started only when the review is queued or failed): returns false when nothing changed.
+async function updateReview(tenantId, id, { status, result, error, requestedBy, confirmedBy }, { from = null } = {}) {
+  assertTenant(tenantId);
+  const fields = ['updated_at = CURRENT_TIMESTAMP'];
+  const params = [];
+  if (status !== undefined) { fields.push('status = ?'); params.push(status); }
+  if (result !== undefined) { fields.push('result_json = ?'); params.push(result === null ? null : JSON.stringify(result)); }
+  if (error !== undefined) { fields.push('error = ?'); params.push(error ? String(error).slice(0, 300) : null); }
+  if (requestedBy !== undefined) { fields.push('requested_by = ?'); params.push(requestedBy); }
+  if (confirmedBy !== undefined) { fields.push("confirmed_by = ?, confirmed_at = datetime('now')"); params.push(confirmedBy); }
+  const where = ['id = ?', 'tenant_id = ?'];
+  const whereParams = [id, tenantId];
+  if (from) { where.push(`status IN (${from.map(() => '?').join(', ')})`); whereParams.push(...from); }
+  const changed = await run(`UPDATE ai_reviews SET ${fields.join(', ')} WHERE ${where.join(' AND ')}`, [...params, ...whereParams]);
+  return changed.changes === 1;
 }
 
 async function getAiConsent(tenantId) {
@@ -4840,6 +4956,12 @@ module.exports = {
   finishAiCall,
   listAiCalls,
   getAiConsent,
+  getDocumentHash,
+  getSentinelLoad,
+  findOrCreateReview,
+  getReview,
+  listReviews,
+  updateReview,
   getEnabledModules,
   getStoredModules,
   setEnabledModules,

@@ -199,6 +199,7 @@ const legal = require('./lib/legal');
 const nexus = require('./agents/nexus');
 const modulesLib = require('./lib/modules');
 const trackingAdapters = require('./integrations/tracking');
+const blobStoreLib = require('./lib/blob-store');
 const ocrProviders = require('./integrations/ocr');
 const blOcr = require('./lib/bl-ocr');
 require('./lib/tracking-ingest'); // registers the 'tracking.webhook' job
@@ -2933,6 +2934,30 @@ app.get('/api/shipments/:id/documents/:docId/file', authMiddleware, requirePermi
   }
 });
 
+// A download link for one document (stage 4). With R2 storage and files not encrypted by VEYRA, a presigned R2 URL
+// valid for at most 300 seconds, always "attachment" with a safe type; otherwise the server download above.
+// The company, load, document and storage key come only from the signed-in user and the database row: nothing in the
+// request names a bucket, key or company. The URL is never logged or written to the activity log.
+app.get('/api/shipments/:id/documents/:docId/download-url', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+  const shipmentId = parseShipmentId(req.params.id);
+  const docId = Number(req.params.docId);
+  if (!shipmentId || !Number.isInteger(docId) || docId <= 0) return res.status(400).json({ success: false, message: 'Valid IDs are required.' });
+  try {
+    const ref = await trackingDb.getDocumentStorageRef(req.user.tenantId, shipmentId, docId);
+    if (!ref) return res.status(404).json({ success: false, message: 'Document not found.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    const proxy = `/api/shipments/SHP-${shipmentId}/documents/${docId}/file`;
+    const store = blobStoreLib.getStore();
+    // Files encrypted by VEYRA (DOCUMENT_ENCRYPTION_KEY) can only be opened by the server: they go through it.
+    if (!store || store.kind !== 'r2' || !ref.storageKey || blobStoreLib.readKey()) return res.json({ success: true, mode: 'server', url: proxy });
+    const url = store.presignGet(ref.storageKey, { filename: ref.filename, mime: ref.mime, expiresSeconds: blobStoreLib.PRESIGN_MAX_SECONDS });
+    return res.json({ success: true, mode: 'presigned', url, expiresIn: blobStoreLib.PRESIGN_MAX_SECONDS });
+  } catch (_) {
+    // No error detail: it could contain the signed URL.
+    return res.status(500).json({ success: false, message: 'Download link unavailable.' });
+  }
+});
+
 // Read (or re-read) a document with VAULT. Runs in the background; the list shows the result.
 app.post('/api/shipments/:id/documents/:docId/extract', authMiddleware, requirePermission('shipments:document'), needsPlan('ai'), requireModule('vault_ai'), async (req, res) => {
   const shipmentId = parseShipmentId(req.params.id);
@@ -4839,18 +4864,33 @@ app.post(PADDLE_WEBHOOK_PATH, express.raw({ type: () => true, limit: '1mb' }), a
   } catch (_) {
     return res.status(400).json({ success: false, message: 'Body must be JSON.' });
   }
+  // Idempotency: Paddle's event_id is processed once (a retry or a duplicate answers 200 and changes nothing).
+  const eventId = typeof event?.event_id === 'string' && /^evt_[a-z0-9]{10,64}$/i.test(event.event_id) ? event.event_id : null;
+  if (!eventId) return res.status(400).json({ success: false, message: 'event_id is missing.' });
+  let claimed = false;
   try {
+    claimed = await trackingDb.claimPaddleEvent(eventId, event.event_type, event.occurred_at);
+    if (!claimed) return res.json({ success: true, duplicate: true });
     const update = paddle.readSubscriptionEvent(event);
-    if (!update) return res.json({ success: true, ignored: true });
+    if (!update) {
+      await trackingDb.finishPaddleEvent(eventId, { outcome: 'ignored' });
+      return res.json({ success: true, ignored: true });
+    }
     // The company comes from the signed reference set at checkout, or from a subscription seen before.
     const tenantId = paddle.tenantFromReference(update.customData, JWT_SECRET) || await findTenantByPaddleSubscription(update.subscriptionId);
-    if (!tenantId) return res.json({ success: true, ignored: true, reason: 'unknown company' });
+    if (!tenantId) {
+      await trackingDb.finishPaddleEvent(eventId, { outcome: 'unknown_company' });
+      return res.json({ success: true, ignored: true, reason: 'unknown company' });
+    }
+    // Out of order: an event older than the change already applied is kept as "stale" and changes nothing.
     const applied = await applyPaddleSubscription(tenantId, update);
+    await trackingDb.finishPaddleEvent(eventId, { tenantId, outcome: applied ? 'applied' : 'stale' });
     if (applied) {
       await recordAudit(tenantId, { actorId: null, action: 'billing.paddle', detail: `${event.event_type}: ${update.plan || 'plan unchanged'}, ${update.status || 'status unchanged'}` }).catch(() => {});
     }
     return res.json({ success: true, applied });
   } catch (error) {
+    if (claimed) await trackingDb.releasePaddleEvent(eventId).catch(() => {});
     return sendError(res, error, 'Webhook could not be processed.', 'paddle webhook');
   }
 });

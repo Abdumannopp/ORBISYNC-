@@ -677,18 +677,64 @@ async function disableRowLevelSecurity(tx) {
 }
 
 // After migrating, the app connection drops to the restricted role so the policies apply.
-// DB_RLS=off keeps the owner role (development and tests that read across companies).
+// DB_RLS=off keeps the owner role: allowed ONLY when NODE_ENV is "development" or "test" (local debugging and tests
+// that read across companies). Anywhere else it stops the server.
+// Fail closed (stage 4): with PostgreSQL and NODE_ENV=production the server does not start unless the role exists,
+// the connection really runs as it (not a superuser, no BYPASSRLS) and every company table has forced RLS and its
+// policy. Other environments only warn, so a developer's database without CREATEROLE still works.
 let rlsEnforced = false;
+const RLS_BYPASS_ENVIRONMENTS = ['development', 'test'];
+
+function rlsBypassAllowed(env = process.env) {
+  return env.DB_RLS === 'off' && RLS_BYPASS_ENVIRONMENTS.includes(String(env.NODE_ENV || ''));
+}
+
+// What is missing for row level security to hold; [] when everything is in place. Runs as the server.
+async function rowLevelSecurityProblems() {
+  const problems = [];
+  const who = await get('SELECT current_user AS who, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser, (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS bypass');
+  if (who?.who !== RLS_ROLE) problems.push(`the connection runs as "${who?.who}", not ${RLS_ROLE}`);
+  if (who?.superuser === true || who?.bypass === true) problems.push(`the connection role can bypass row level security`);
+  const tables = [...new Set([...(await rlsTables({ all })), 'tenants', ...RLS_VIA_SHIPMENT])];
+  const rows = await all(`
+    SELECT c.relname AS name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
+      EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = current_schema() AND p.tablename = c.relname AND p.policyname = 'tenant_isolation') AS policy
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind = 'r'`);
+  const state = new Map(rows.map((row) => [row.name, row]));
+  const unprotected = tables.filter((table) => {
+    const row = state.get(table);
+    return !row || row.enabled !== true || row.forced !== true || row.policy !== true;
+  });
+  if (unprotected.length) problems.push(`no forced row level security policy on: ${unprotected.join(', ')}`);
+  return problems;
+}
+
 async function enforceRowLevelSecurity() {
-  if (!isPostgres || process.env.DB_RLS === 'off') return false;
+  if (!isPostgres) return false;
+  const production = process.env.NODE_ENV === 'production';
+  if (process.env.DB_RLS === 'off') {
+    if (!rlsBypassAllowed()) {
+      throw new Error(`DB_RLS=off is only allowed with NODE_ENV=development or test (NODE_ENV is "${process.env.NODE_ENV || ''}"). Remove DB_RLS.`);
+    }
+    console.warn('[db] row level security is OFF (DB_RLS=off, development only).');
+    return false;
+  }
   const role = await get('SELECT 1 AS ok FROM pg_roles WHERE rolname = ?', [RLS_ROLE]);
   if (!role) {
-    console.warn(`[db] row level security is NOT enforced: the ${RLS_ROLE} role could not be created (the database user needs CREATEROLE).`);
+    const message = `row level security is NOT enforced: the ${RLS_ROLE} role could not be created (the database user needs CREATEROLE).`;
+    if (production) throw new Error(`[db] ${message} The server does not start without it in production.`);
+    console.warn(`[db] ${message}`);
     return false;
   }
   await db.enforceRole(RLS_ROLE);
-  rlsEnforced = true;
-  return true;
+  const problems = await runAsSystem(() => rowLevelSecurityProblems());
+  if (problems.length) {
+    const message = `row level security is incomplete: ${problems.join('; ')}.`;
+    if (production) throw new Error(`[db] ${message} The server does not start like this in production.`);
+    console.warn(`[db] ${message}`);
+  }
+  rlsEnforced = problems.length === 0;
+  return rlsEnforced;
 }
 
 /* ---------- money: currency per amount, exact decimals ---------- */
@@ -1301,6 +1347,31 @@ const MIGRATIONS = [
       await run('ALTER TABLE tenants DROP COLUMN ocr_consent_changed_at');
       await run('ALTER TABLE tenants DROP COLUMN ocr_consent_changed_by');
       await run('ALTER TABLE tenants DROP COLUMN ocr_external_consent');
+    }
+  },
+  {
+    id: '0020_paddle_events',
+    name: 'Paddle webhook idempotency: each Paddle event_id is processed once',
+    transactional: false,
+    up: async (tx) => {
+      // Paddle retries a webhook until it gets a 2xx, and may send the same event twice. event_id is unique here, so
+      // the same event never changes a plan or writes the activity log twice. tenant_id is the company it was applied
+      // to (NULL when ignored), so the row is protected by row level security like every company row.
+      await run(`
+        CREATE TABLE IF NOT EXISTS paddle_events (
+          event_id TEXT PRIMARY KEY,
+          tenant_id INTEGER REFERENCES tenants(id),
+          event_type TEXT NOT NULL,
+          occurred_at TEXT,
+          outcome TEXT NOT NULL DEFAULT 'processing',
+          received_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await run('CREATE INDEX IF NOT EXISTS idx_paddle_events_tenant ON paddle_events (tenant_id, received_at)');
+      if (isPostgres) await protectTenantTable(tx, 'paddle_events');
+    },
+    down: async () => {
+      await run('DROP TABLE IF EXISTS paddle_events');
     }
   }
 ];
@@ -3344,6 +3415,12 @@ async function getDocument(tenantId, shipmentId, id) {
   return row ? mapDocument(row) : null;
 }
 
+// Where a document's bytes are (for a presigned download): only from the company's own row, never from a request.
+async function getDocumentStorageRef(tenantId, shipmentId, id) {
+  const row = await get('SELECT id, filename, mime, storage_key AS storageKey FROM documents WHERE id = ? AND shipment_id = ? AND tenant_id = ?', [id, shipmentId, assertTenant(tenantId)]);
+  return row || null;
+}
+
 async function listDocuments(tenantId, shipmentId) {
   const rows = await all(
     `SELECT ${DOCUMENT_COLUMNS} FROM documents LEFT JOIN users ON users.id = documents.uploaded_by
@@ -3587,6 +3664,22 @@ async function findTenantByPaddleSubscription(subscriptionId) {
   if (!subscriptionId) return null;
   const row = await get('SELECT id FROM tenants WHERE paddle_subscription_id = ?', [subscriptionId]);
   return row ? row.id : null;
+}
+
+// Paddle webhook idempotency (server work: runs in system context). Returns true when this event_id is new and
+// now claimed; false when it was already received (a duplicate: nothing is done again).
+async function claimPaddleEvent(eventId, eventType, occurredAt) {
+  const result = await run('INSERT OR IGNORE INTO paddle_events (event_id, event_type, occurred_at) VALUES (?, ?, ?)', [eventId, String(eventType || '').slice(0, 80), occurredAt || null]);
+  return result.changes === 1;
+}
+
+async function finishPaddleEvent(eventId, { tenantId = null, outcome }) {
+  await run('UPDATE paddle_events SET tenant_id = ?, outcome = ? WHERE event_id = ?', [tenantId, String(outcome).slice(0, 40), eventId]);
+}
+
+// Processing failed: the claim is released so Paddle's retry is processed.
+async function releasePaddleEvent(eventId) {
+  await run("DELETE FROM paddle_events WHERE event_id = ? AND outcome = 'processing'", [eventId]);
 }
 
 // Applies a Paddle subscription change. Older news than what is stored is ignored (webhooks can arrive
@@ -5083,6 +5176,8 @@ module.exports = {
   pgSchema,
   MIGRATIONS,
   enforceRowLevelSecurity,
+  rowLevelSecurityProblems,
+  rlsBypassAllowed,
   isRowLevelSecurityEnforced: () => rlsEnforced,
   migrate,
   migrationRunner,
@@ -5159,6 +5254,9 @@ module.exports = {
   exportTenantData,
   findTenantByPaddleSubscription,
   applyPaddleSubscription,
+  claimPaddleEvent,
+  finishPaddleEvent,
+  releasePaddleEvent,
   countActiveUsers,
   updateTenantPlan,
   listWorkflows,
@@ -5188,6 +5286,7 @@ module.exports = {
   getDocument,
   listDocuments,
   getDocumentFile,
+  getDocumentStorageRef,
   takeAiQuota,
   returnAiQuota,
   aiQuotaUsed,

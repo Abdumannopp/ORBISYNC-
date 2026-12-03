@@ -95,7 +95,7 @@ test('choose a plan, pay, and the company works on that plan', async () => {
   const { checkout } = await json(cookie, 'POST', '/api/billing/checkout', { plan: 'scale', period: 'yearly' });
   assert.equal(checkout.priceId, 'pri_scale_yearly0001');
   const paid = await webhook({
-    event_type: 'subscription.created', occurred_at: new Date().toISOString(),
+    event_id: 'evt_signup5paid0000000001', event_type: 'subscription.created', occurred_at: new Date().toISOString(),
     data: { id: 'sub_signup5', customer_id: 'ctm_signup5', status: 'active', updated_at: new Date().toISOString(), custom_data: checkout.customData, items: [{ price: { id: checkout.priceId } }] }
   });
   assert.equal((await paid.json()).applied, true);

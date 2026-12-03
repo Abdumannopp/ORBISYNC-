@@ -90,6 +90,7 @@ npm run migrate -- down 1
 | `0018_ai_reviews` | AI reviews: one row per document or order text read by an agent (the proposal, its state, who confirmed it) | Only while no review is confirmed |
 | `0017_tenant_module_flags` | `tenants.enabled_modules` (JSON of the optional modules). NULL = legacy full access; new companies get the core only | Yes |
 | `0019_tracking_events` | Container tracking: provider connections (encrypted secrets, hashed webhook key), raw payloads, canonical events; external-OCR consent on companies | Only while `tracking_events` is empty |
+| `0020_paddle_events` | Paddle webhook events received (`event_id` primary key, outcome): each event is handled once; row level security on PostgreSQL | Yes |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.
@@ -105,8 +106,8 @@ On PostgreSQL, every company's rows are also protected by the database itself (r
 - Migration `0002_row_level_security` creates a login-less role `veyra_app` and policies on every company table. The app switches to that role after migrating, so policies bind it.
 - A signed-in request can only read or write its own company's rows. Server work (login lookup, webhooks, background jobs, platform admins) runs as "system" and is explicit in the code.
 - Anything with no company context sees no rows (fail closed).
-- The database user from `DATABASE_URL` needs permission to create roles (Railway's default `postgres` user has it). If it cannot, the app starts and logs `row level security is NOT enforced`.
-- Set `DB_RLS=off` only for local debugging with one-off scripts that read across companies.
+- The database user from `DATABASE_URL` needs permission to create roles (Railway's default `postgres` user has it), or an administrator creates `veyra_app` (NOLOGIN, NOBYPASSRLS) beforehand and grants it to that user. **With `NODE_ENV=production` the server does not start** if the role is missing, the connection could bypass RLS, or any company table lacks forced RLS and its policy. In development it starts and logs a warning.
+- `DB_RLS=off` works only with `NODE_ENV=development` or `test` (local debugging, one-off scripts that read across companies). Anywhere else the server refuses to start.
 - SQLite installs keep the app-level company filters only.
 
 ## 7. Money and currencies

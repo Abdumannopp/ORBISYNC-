@@ -206,6 +206,7 @@ Cloudflare's screens change from time to time; the names below may differ slight
 - If R2 cannot be reached, an upload fails and nothing is saved; a download fails with an error.
 - Migration 0009 adds the `storage_key` column; it can be reversed only while no file is in R2.
 - Keeping old data (retention) deletes the R2 file together with its record.
+- Short download links (at most 5 minutes, always an attachment) are made only for files **not** encrypted by Veyra; encrypted files are downloaded through the server. If the browser should fetch links itself, set the bucket's CORS as in [docs/SECURITY.md](docs/SECURITY.md#1b-short-download-links-for-documents-in-r2).
 
 ## Card payments (Paddle Billing)
 
@@ -221,7 +222,7 @@ Veyra sells its Starter, Growth and Scale plans through Paddle (Enterprise is ar
 
 What happens: a company administrator opens **Billing → Pay by card** and picks a plan; Paddle's checkout opens on top of Veyra. Paddle's signed webhook then sets the plan to Active. If a renewal fails, Paddle reports *past due* and Veyra locks adding new loads and people until it is paid; a cancelled subscription ends the same way when the paid period is over. With `PADDLE_API_KEY`, administrators can also switch plans (Paddle charges or credits the difference) and open Paddle's portal for invoices, the card on file and cancelling.
 
-Only correctly signed webhooks are accepted (5-minute window), each company is identified by a signed reference set at checkout, and older events never overwrite newer ones.
+Only correctly signed webhooks are accepted (5-minute window), each company is identified by a signed reference set at checkout, each event (`event_id`) is handled once even if Paddle sends it again, and older events never overwrite newer ones.
 
 ## Legal pages and regions
 
@@ -310,6 +311,14 @@ Migration 0014 adds two settings columns to companies (reversible). Nothing is r
 ### Container tracking and B/L OCR (stage 3)
 
 Migration 0019 adds `tracking_connections`, `tracking_payloads`, `tracking_events` (row level security on PostgreSQL) and the external-OCR consent columns on companies. **Take a backup before deploying.** It can be reversed only while `tracking_events` is empty. Nothing changes for any company until a provider flag is switched on and the company connects it; the OCR consent starts OFF.
+
+### Security hardening (stage 4)
+
+Migration 0020 adds `paddle_events` (each Paddle webhook event is handled once). **Take a backup before deploying.** It is reversible.
+
+- **PostgreSQL in production now fails closed.** With `NODE_ENV=production` the server does not start unless row level security is fully in place: the `DATABASE_URL` user must be able to create the `veyra_app` role (Railway's default `postgres` user can), or a database administrator creates it beforehand (`CREATE ROLE veyra_app NOLOGIN NOBYPASSRLS; GRANT veyra_app TO <app user>;`). Check the first start's log; a refusal names what is missing.
+- **Remove `DB_RLS` from production variables.** `DB_RLS=off` now stops the server unless `NODE_ENV` is `development` or `test`.
+- With R2 storage, documents can be downloaded through 5-minute signed links (`GET /api/shipments/:id/documents/:docId/download-url`). If files are encrypted with `DOCUMENT_ENCRYPTION_KEY`, the server download is used instead. Browser CORS for the bucket: [docs/SECURITY.md](docs/SECURITY.md#1b-short-download-links-for-documents-in-r2).
 
 ### Document storage key
 

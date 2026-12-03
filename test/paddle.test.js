@@ -31,8 +31,9 @@ function webhook(event, signature) {
   const raw = JSON.stringify(event);
   return fetch(`${base}/api/integrations/paddle/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': signature || sign(raw) }, body: raw });
 }
-const subEvent = (type, { status = 'active', price = 'pri_growth_monthly01', updatedAt = new Date().toISOString(), customData, id = 'sub_01test' } = {}) => ({
-  event_type: type, occurred_at: updatedAt,
+const newEventId = () => `evt_${crypto.randomBytes(13).toString('hex')}`;
+const subEvent = (type, { status = 'active', price = 'pri_growth_monthly01', updatedAt = new Date().toISOString(), customData, id = 'sub_01test', eventId = newEventId() } = {}) => ({
+  event_id: eventId, event_type: type, occurred_at: updatedAt,
   data: { id, customer_id: 'ctm_01test', status, updated_at: updatedAt, custom_data: customData, items: [{ price: { id: price }, quantity: 1 }] }
 });
 
@@ -108,7 +109,8 @@ test('a signed subscription webhook moves the company to the paid plan; bad or f
   assert.equal((await call(boss, 'POST', '/api/billing/checkout', { plan: 'growth', period: 'monthly' })).status, 409);
   assert.equal((await json(owner, 'GET', '/api/platform/tenants')).tenants.find((t) => t.id === otherId).plan, 'starter');
   assert.equal((await json(null, 'POST', '/api/integrations/paddle/webhook', {})).success, false);
-  assert.equal((await webhook({ event_type: 'transaction.completed', data: {} })).status, 200);
+  assert.equal((await webhook({ event_id: newEventId(), event_type: 'transaction.completed', data: {} })).status, 200);
+  assert.equal((await webhook({ event_type: 'transaction.completed', data: {} })).status, 400, 'a signed event without event_id is refused');
 });
 
 test('later events win: past due, then an older "active" arriving late is ignored, then cancelled', async () => {
@@ -138,4 +140,43 @@ test('switching plans and the billing portal go through the Paddle API', async (
   assert.equal(after.plan.status, 'cancelled');
   assert.equal(after.paddle.subscribed, false);
   assert.equal((await call(boss, 'POST', '/api/billing/change-plan', { plan: 'growth', period: 'monthly' })).status, 409);
+});
+
+test('idempotency: the same event_id is processed once, even when Paddle sends it again or twice at the same time', async () => {
+  const { sql } = require('../database');
+  const { runAsSystem } = require('../lib/tenant-context');
+  const audits = async () => Number((await runAsSystem(() => sql.get("SELECT COUNT(*) AS n FROM audit_log WHERE tenant_id = ? AND action = 'billing.paddle'", [tenantId]))).n);
+  const event = subEvent('subscription.updated', { status: 'past_due', price: 'pri_scale_monthly001', updatedAt: new Date(Date.now() + 20 * 60000).toISOString() });
+  const before = await audits();
+  const first = await (await webhook(event)).json();
+  assert.equal(first.applied, true);
+  assert.equal((await json(boss, 'GET', '/api/billing/plan')).plan.status, 'past_due');
+  // The same event again (a Paddle retry), and two copies at once: answered 200, nothing applied again.
+  const again = await Promise.all([webhook(event), webhook(event), webhook(event)].map(async (p) => (await p).json()));
+  assert.ok(again.every((body) => body.success && body.duplicate === true));
+  assert.equal(await audits(), before + 1, 'one activity-log entry for one event');
+  const row = await runAsSystem(() => sql.get('SELECT tenant_id AS tenantId, outcome FROM paddle_events WHERE event_id = ?', [event.event_id]));
+  assert.deepEqual([Number(row.tenantId), row.outcome], [tenantId, 'applied']);
+  // A different event_id with the same content is a new event (Paddle gives every notification its own id).
+  const copy = await (await webhook({ ...event, event_id: newEventId() })).json();
+  assert.equal(copy.duplicate, undefined);
+});
+
+test('out of order by occurred_at too: an older event without updated_at is stored as stale and changes nothing', async () => {
+  const { sql } = require('../database');
+  const { runAsSystem } = require('../lib/tenant-context');
+  const now = Date.now();
+  const newer = subEvent('subscription.updated', { status: 'active', price: 'pri_scale_monthly001', updatedAt: new Date(now + 40 * 60000).toISOString() });
+  assert.equal((await (await webhook(newer)).json()).applied, true);
+  const older = subEvent('subscription.canceled', { status: 'canceled', price: 'pri_scale_monthly001', updatedAt: new Date(now + 30 * 60000).toISOString() });
+  delete older.data.updated_at; // only occurred_at tells the time
+  const late = await (await webhook(older)).json();
+  assert.equal(late.applied, false);
+  assert.equal((await json(boss, 'GET', '/api/billing/plan')).plan.status, 'active');
+  const row = await runAsSystem(() => sql.get('SELECT outcome FROM paddle_events WHERE event_id = ?', [older.event_id]));
+  assert.equal(row.outcome, 'stale');
+  // A bad signature never reaches the idempotency table.
+  const forged = subEvent('subscription.canceled', { status: 'canceled' });
+  assert.equal((await webhook(forged, 'ts=1;h1=00')).status, 401);
+  assert.ok(!(await runAsSystem(() => sql.get('SELECT event_id FROM paddle_events WHERE event_id = ?', [forged.event_id]))));
 });

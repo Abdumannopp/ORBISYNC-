@@ -8,6 +8,7 @@ const { after, before, test } = require('node:test');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-cc-'));
 Object.assign(process.env, { NODE_ENV: 'development', DATABASE_PATH: path.join(dir, 'c.db'), PORT: '0', BCRYPT_COST: '10', API_RATE_LIMIT_MAX: '5000', CURRENCY: 'USD', GEMINI_API_KEY: 'AIza-test-gemini-key' });
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const aiGateway = require('../ai/gateway');
 const nexus = require('../agents/nexus');
@@ -38,6 +39,8 @@ before(async () => {
   operator = await login('demo@veyra.ai', 'demo123');
   await call(admin, 'POST', '/api/platform/tenants', { companyName: 'CC Other', adminName: 'Odil', adminEmail: 'odil@cc.example', adminPassword: 'cc-other-pass-123' });
   other = await login('odil@cc.example', 'cc-other-pass-123');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, other);
   aiGateway.setTransport(async () => { aiCalls += 1; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ customer: 'X', origin: 'A', destination: 'B', questions: [], confidence: 0.8 }) }] } }] }), { status: 200 }); });
 });
 after(async () => {

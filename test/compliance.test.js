@@ -12,6 +12,7 @@ delete process.env.GEMINI_API_KEY;
 
 const rules = require('../lib/compliance');
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const nexus = require('../agents/nexus');
 
@@ -34,6 +35,8 @@ before(async () => {
   admin = await login('admin@veyra.ai', 'admin123');
   await call(admin, 'POST', '/api/platform/tenants', { companyName: 'Other Customs', adminName: 'Olga', adminEmail: 'olga@customs.example', adminPassword: 'OtherPass2026' });
   other = await login('olga@customs.example', 'OtherPass2026');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, other);
   const created = await json(admin, 'POST', '/api/v2/shipments', {
     customer: 'Paint Co', origin: 'Tashkent', destination: 'Istanbul', pickup: '2026-12-01', delivery: '2026-12-10', weight: 2000, equipment: 'Dry Van',
     legs: [{ mode: 'ROAD', origin: 'Tashkent', destination: 'TAS airport' }, { mode: 'AIR', origin: 'TAS', destination: 'IST' }]

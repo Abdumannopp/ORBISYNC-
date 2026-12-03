@@ -127,6 +127,7 @@ async function restoreSession() {
     if (!response.ok) {
       localStorage.removeItem('veyraUser');
       window.VeyraAi.set(null);
+      window.VeyraModules?.set(null);
       await loadMessagingStatus(false);
       if (topButton) { topButton.textContent = 'Login'; topButton.disabled = false; }
       if (logoutButton) logoutButton.classList.add('hidden');
@@ -142,6 +143,8 @@ async function restoreSession() {
     localStorage.setItem('veyraUser', JSON.stringify(user));
     // Signed in: a missing plan counts as "no AI" (nothing is promised by mistake).
     window.VeyraAi.set(result.plan || { capabilities: [] });
+    // The company's module flags: the menu, the routes and the load window follow them.
+    window.VeyraModules?.set(result.modules || null);
     // Money and weights in the company's own currency and unit.
     if (result.region) {
       Object.assign(window.VeyraConfig, result.region);
@@ -195,7 +198,8 @@ function applyUserChrome(user) {
   const permissions = user?.permissions || [];
   const allowed = (permission) => permissions.includes('*') || permissions.includes(permission);
   document.getElementById('navBilling')?.classList.toggle('hidden', !allowed('shipments:finance'));
-  document.getElementById('navSettings')?.classList.toggle('hidden', !allowed('users:read'));
+  // Team & settings is always in the menu: everyone sees the company's modules there; admins change them.
+  document.getElementById('navSettings')?.classList.remove('hidden');
   document.getElementById('userMenuSettings')?.classList.toggle('hidden', !allowed('users:read'));
   document.querySelectorAll('.prompt-meta').forEach((el) => { el.textContent = user ? initials : 'AC'; });
   document.getElementById('signedOutNote')?.classList.toggle('hidden', Boolean(user));
@@ -2079,6 +2083,7 @@ async function openShipmentDetails(shipmentId) {
     const tracking = trackingResponse.ok ? await trackingResponse.json() : { updates: [] };
     if (!shipmentResponse.ok || !eventsResponse.ok) throw new Error('Shipment details unavailable. Sign in and try again.');
     detailsShipmentId = shipment.id;
+    window.VeyraModules?.apply(modal);
 
     const driver = [shipment.driverName, shipment.driverPhone].filter(Boolean).join(', ');
     const values = {

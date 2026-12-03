@@ -8,6 +8,7 @@ const { after, before, test } = require('node:test');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-studio-'));
 Object.assign(process.env, { NODE_ENV: 'development', DATABASE_PATH: path.join(dir, 's.db'), PORT: '0', BCRYPT_COST: '10', API_RATE_LIMIT_MAX: '5000' });
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const nexus = require('../agents/nexus');
 
@@ -28,6 +29,8 @@ before(async () => {
   admin = await login('admin@veyra.ai', 'admin123');
   await call(admin, 'POST', '/api/platform/tenants', { companyName: 'Studio Other', adminName: 'Sam', adminEmail: 'sam@s.example', adminPassword: 'studio-other-pass-1' });
   other = await login('sam@s.example', 'studio-other-pass-1');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, other);
   // The other company is on Scale, so its requests reach the company check, not the plan check.
   const theirId = (await json(admin, 'GET', '/api/platform/tenants')).tenants.find((t) => t.name === 'Studio Other').id;
   await call(admin, 'PATCH', `/api/platform/tenants/${theirId}/plan`, { plan: 'scale', status: 'active' });

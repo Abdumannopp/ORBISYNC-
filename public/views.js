@@ -153,6 +153,16 @@
     const { view, params } = parseHash();
     state.view = view;
     state.params = params;
+    // A switched-off module's page: the page is shown with a clear note instead of its content.
+    const off = window.VeyraModules && !window.VeyraModules.viewAllowed(view) ? window.VeyraModules.moduleOfView(view) : null;
+    if (off) {
+      document.querySelectorAll('.view[data-view]').forEach((node) => node.classList.toggle('hidden', node.dataset.view !== view));
+      document.querySelector('.dashboard-panel')?.classList.add('is-wide');
+      const target = document.querySelector(`.view[data-view="${view}"] .view-body`) || document.querySelector(`.view[data-view="${view}"]`);
+      target?.replaceChildren(window.VeyraModules.disabledNote(off));
+      document.querySelectorAll('.side-nav [data-nav]').forEach((link) => link.classList.toggle('active', link.dataset.nav === view));
+      return;
+    }
     const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI Agents', analytics: 'Analytics', billing: 'Billing', settings: 'Team & settings' };
     document.title = `${TITLES[view]} | Veyra`;
 
@@ -2430,9 +2440,11 @@
       gate(note, 'signin');
       return;
     }
+    window.VeyraModules?.show();
     if (!can('users:read')) {
+      // Everyone sees the company's modules (read only); the rest of the settings are for administrators.
       panel?.classList.add('hidden');
-      gate(note, 'denied');
+      note.replaceChildren(el('p', { class: 'muted', text: 'Team, integrations and the other settings are managed by your administrator.' }));
       return;
     }
     note.replaceChildren();
@@ -2513,7 +2525,7 @@
     bindNotifications();
   }
 
-  window.VeyraViews = { refresh: refreshAll, onSessionChange, toast, navigate };
+  window.VeyraViews = { refresh: refreshAll, onSessionChange, toast, navigate, refreshRoute: () => route() };
 
   document.addEventListener('DOMContentLoaded', () => {
     bindGlobal();

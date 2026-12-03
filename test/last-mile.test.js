@@ -12,6 +12,7 @@ delete process.env.GEMINI_API_KEY;
 
 const rules = require('../lib/last-mile');
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const nexus = require('../agents/nexus');
 
@@ -34,6 +35,8 @@ before(async () => {
   admin = await login('admin@veyra.ai', 'admin123');
   await call(admin, 'POST', '/api/platform/tenants', { companyName: 'Other Mile', adminName: 'Olga', adminEmail: 'olga@mile.example', adminPassword: 'OtherPass2026' });
   other = await login('olga@mile.example', 'OtherPass2026');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, other);
   const created = await json(admin, 'POST', '/api/v2/shipments', {
     customer: 'City Foods', origin: 'Hub', destination: 'Tashkent shops', pickup: '2026-12-01', delivery: '2026-12-02', weight: 900, equipment: 'Dry Van',
     legs: [{ mode: 'LAST_MILE', origin: 'Hub', destination: 'Tashkent shops', reference: 'ROUTE-7', details: { courier: 'City Courier' } }]

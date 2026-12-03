@@ -18,6 +18,7 @@ process.env.DOC_MAX_MB = '1';
 process.env.DOC_MAX_PER_SHIPMENT = '4';
 
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const aiGateway = require('../ai/gateway');
 const nexus = require('../agents/nexus');
@@ -299,6 +300,8 @@ test("another company cannot list, download, read, upload to or delete this comp
   const created = await call(admin, 'POST', '/api/platform/tenants', { companyName: 'Bravo Logistics', adminName: 'Bea', adminEmail: 'bea@bravo.example', adminPassword: 'BravoPass2026' });
   assert.equal(created.status, 201);
   const adminB = await login('bea@bravo.example', 'BravoPass2026');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, adminB);
   assert.equal((await call(adminB, 'GET', `/api/shipments/${id}/documents`)).status, 404);
   assert.equal((await call(adminB, 'GET', `/api/shipments/${id}/documents/${docId}/file`)).status, 404);
   assert.equal((await call(adminB, 'POST', `/api/shipments/${id}/documents/${docId}/extract`)).status, 404);

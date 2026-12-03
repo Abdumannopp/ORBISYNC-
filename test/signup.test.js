@@ -106,5 +106,11 @@ test('choose a plan, pay, and the company works on that plan', async () => {
   assert.equal(billing.plan.shipments, 2000);
   assert.equal(billing.paddle.period, 'yearly');
   assert.equal(billing.paddle.subscribed, true);
+  // The plan now includes workflows, but the plan is not the module switch: a new company starts with the core
+  // modules only, so the administrator switches Automations on first.
+  const off = await call(cookie, 'POST', '/api/automation/workflows', workflow);
+  assert.equal(off.status, 403);
+  assert.equal((await off.json()).code, 'MODULE_DISABLED');
+  assert.equal((await call(cookie, 'PUT', '/api/settings/modules', { modules: { automations: true } })).status, 200);
   assert.equal((await call(cookie, 'POST', '/api/automation/workflows', workflow)).status, 201);
 });

@@ -16,6 +16,7 @@ Object.assign(process.env, {
   PADDLE_PRICE_GROWTH_YEARLY: 'pri_growth_yearly001', PADDLE_PRICE_SCALE_MONTHLY: 'pri_scale_monthly001'
 });
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const paddle = require('../integrations/paddle');
 
@@ -44,6 +45,8 @@ before(async () => {
   tenantId = (await json(owner, 'POST', '/api/platform/tenants', { companyName: 'Pay Co', adminName: 'Pia', adminEmail: 'pia@pay.example', adminPassword: 'pay-company-pass-1', plan: 'starter' })).tenant.id;
   otherId = (await json(owner, 'POST', '/api/platform/tenants', { companyName: 'Other Co', adminName: 'Oz', adminEmail: 'oz@other.example', adminPassword: 'other-company-pass-1', plan: 'starter' })).tenant.id;
   boss = await login('pia@pay.example', 'pay-company-pass-1');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, boss);
   paddle.setTransport(async (url, init) => {
     apiCalls.push({ url, init });
     if (url.endsWith('/portal-sessions')) return new Response(JSON.stringify({ data: { urls: { general: { overview: 'https://customer-portal.paddle.com/cpl_01test' } } } }), { status: 201 });

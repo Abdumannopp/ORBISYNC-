@@ -1422,3 +1422,11 @@ td:first-child { color: var(--text-strong); font-weight: 500; }
 .backup-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .backup-row a { text-decoration: none; }
 .backup-row div { display: grid; gap: 2px; min-width: 0; }
+
+/* ---------- tenant module flags (modules.js) ---------- */
+.module-off { display: none !important; }
+.module-disabled { display: grid; gap: 8px; justify-items: start; }
+.modules-list { display: grid; gap: 6px; }
+.modules-list h4 { margin: 10px 0 2px; }
+.module-row { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; padding: 6px 0; }
+.module-row small { grid-column: 2; }

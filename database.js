@@ -11,6 +11,7 @@ const legsLib = require('./lib/legs');
 const tripsLib = require('./lib/trips');
 const { current: currentContext, runAsSystem, settingsFor } = require('./lib/tenant-context');
 const secrets = require('./lib/secrets');
+const modulesLib = require('./lib/modules');
 
 const DB_PATH = process.env.DATABASE_PATH
   ? path.resolve(process.env.DATABASE_PATH)
@@ -1168,6 +1169,19 @@ const MIGRATIONS = [
       await run('ALTER TABLE ai_calls DROP COLUMN provider');
       await run('ALTER TABLE tenants DROP COLUMN ai_consent_provider');
     }
+  },
+  {
+    id: '0017_tenant_module_flags',
+    name: 'Tenant module flags: which optional business functions a company uses',
+    transactional: false,
+    up: async () => {
+      // JSON { "rail": true, ... } of the optional modules (lib/modules.js). Existing companies keep NULL, which means
+      // legacy full access: nothing they use today is taken away. New companies get the minimal set when created.
+      await ensureColumns('tenants', [['enabled_modules', 'TEXT']]);
+    },
+    down: async () => {
+      await run('ALTER TABLE tenants DROP COLUMN enabled_modules');
+    }
   }
 ];
 
@@ -1356,10 +1370,12 @@ async function createTenantWithAdmin({ name, adminName, adminEmail, passwordHash
     }
     // A new company starts on a free trial of the chosen plan.
     const tenant = await transaction.run(
-      `INSERT INTO tenants (name, plan, plan_status, trial_ends_at, currency, weight_unit, terms_version, terms_accepted_at)
-       VALUES (?, ?, 'trial', datetime('now', ?), ?, ?, ?, ?)`,
+      `INSERT INTO tenants (name, plan, plan_status, trial_ends_at, currency, weight_unit, terms_version, terms_accepted_at, enabled_modules)
+       VALUES (?, ?, 'trial', datetime('now', ?), ?, ?, ?, ?, ?)`,
       [name, plan, `+${Number(trialDays)} days`, currency, weightUnit, termsVersion,
-        termsVersion ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null]
+        termsVersion ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null,
+        // A new company starts with the core modules only; the administrator switches on what it needs.
+        modulesLib.storedDefault()]
     );
     const user = await transaction.run(
       "INSERT INTO users (name, email, password, role, tenant_id) VALUES (?, ?, ?, 'admin', ?)",
@@ -3832,6 +3848,27 @@ async function listAiCalls(tenantId, { limit = 50 } = {}) {
   );
 }
 
+// The company's module flags as a full { key: boolean } map (lib/modules.js; NULL = legacy full access).
+async function getEnabledModules(tenantId) {
+  assertTenant(tenantId);
+  const row = await get('SELECT enabled_modules AS modules FROM tenants WHERE id = ?', [tenantId]);
+  return modulesLib.resolve(row?.modules);
+}
+
+// The raw column (JSON text, or NULL for a legacy company).
+async function getStoredModules(tenantId) {
+  assertTenant(tenantId);
+  return (await get('SELECT enabled_modules AS modules FROM tenants WHERE id = ?', [tenantId]))?.modules ?? null;
+}
+
+// changes: a validated { key: boolean } of optional modules. A legacy company gets an explicit list from now on.
+async function setEnabledModules(tenantId, changes) {
+  assertTenant(tenantId);
+  const row = await get('SELECT enabled_modules AS modules FROM tenants WHERE id = ?', [tenantId]);
+  await run('UPDATE tenants SET enabled_modules = ? WHERE id = ?', [modulesLib.nextStored(row?.modules ?? null, changes), tenantId]);
+  return getEnabledModules(tenantId);
+}
+
 async function getAiConsent(tenantId) {
   assertTenant(tenantId);
   const row = await get(
@@ -4803,6 +4840,9 @@ module.exports = {
   finishAiCall,
   listAiCalls,
   getAiConsent,
+  getEnabledModules,
+  getStoredModules,
+  setEnabledModules,
   setAiConsent,
   getRetention,
   saveRetention,

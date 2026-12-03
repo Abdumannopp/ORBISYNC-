@@ -12,6 +12,7 @@ const { after, before, test } = require('node:test');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-planai-'));
 Object.assign(process.env, { NODE_ENV: 'development', DATABASE_PATH: path.join(dir, 'p.db'), PORT: '0', BCRYPT_COST: '10', API_RATE_LIMIT_MAX: '5000', NEXUS_ENABLED: 'false', GEMINI_API_KEY: 'AIza-test-gemini-key' });
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const { PLANS } = require('../lib/plans');
 
@@ -34,6 +35,8 @@ before(async () => {
   const created = await json(owner, 'POST', '/api/platform/tenants', { companyName: 'Plan AI Co', adminName: 'Pat', adminEmail: 'pat@planai.example', adminPassword: 'plan-company-pass-1', plan: 'starter' });
   tenantId = created.tenant.id;
   boss = await login('pat@planai.example', 'plan-company-pass-1');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, boss);
   const shipment = await json(boss, 'POST', '/api/shipments', { customer: 'C', origin: 'Austin, US', destination: 'Dallas, US', pickup: '2030-05-10', delivery: '2030-05-12', weight: 100, equipment: 'Dry Van' });
   shipmentId = Number(String(shipment.shipment.id).replace('SHP-', ''));
 });

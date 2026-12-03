@@ -467,6 +467,10 @@ async function onDocumentUploaded({ tenantId, shipmentId, documentId, manual = f
     await db.updateDocumentExtraction(tenantId, documentId, { status: 'skipped', error: 'Only CMR, proof of delivery, B/L, AWB and rail notes are read automatically.' });
     return;
   }
+  if (!(await db.getEnabledModules(tenantId)).vault_ai) {
+    await db.updateDocumentExtraction(tenantId, documentId, { status: 'skipped', error: 'Document reading (VAULT AI) is switched off for this company. The file is kept.' });
+    return;
+  }
   if (!manual && !(await automationOn(tenantId, 'readDocuments'))) {
     await db.updateDocumentExtraction(tenantId, documentId, { status: 'skipped', error: 'Reading documents automatically is switched off in the AI Command Center.' });
     return;

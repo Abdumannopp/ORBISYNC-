@@ -6,7 +6,7 @@
 |---|---|
 | Security controls built into the application (section 1) | In place and covered by automated tests |
 | Automated security-related tests (section 2) | Pass on SQLite and PostgreSQL when this was written |
-| Dependency check (`npm audit --omit=dev`) | 0 vulnerabilities on 2026-11-23 (re-run before every release) |
+| Dependency check (`npm audit --omit=dev`) | 0 vulnerabilities on 2026-12-03 (re-run before every release) |
 | **Independent external security review (step 6.4 of the roadmap)** | **NOT DONE.** Needs an outside reviewer (section 3) |
 | External findings and their fixes | None recorded, because no external review has happened yet (section 4) |
 
@@ -26,7 +26,10 @@ open Critical or High finding. Tests written by the people who built the system 
   applies at once. Hiding a button is never the boundary. Roles and what they may do: [API_V1.md](API_V1.md#permissions).
 - **Company isolation**: every query is scoped to the signed-in user's company, and a missing company fails closed. Another
   company's record behaves as if it did not exist (404). On PostgreSQL the database enforces the same with row level
-  security ([DATABASE.md](DATABASE.md#6-company-isolation-in-the-database-postgresql)).
+  security ([DATABASE.md](DATABASE.md#6-company-isolation-in-the-database-postgresql)). In production this **fails closed**: the
+  server does not start if row level security is not fully in place (section 1a). Tests guess another company's ids and links
+  for loads, documents (details and file bytes), legs, trips, email files, jobs, tasks, tracking, settings and customer links
+  (`test/tenant-isolation.test.js`, and at the database level `test/rls.test.js`).
 - **Input checks**: strict IDs, ISO dates, positive bounded numbers, a 50 kb JSON limit; malformed input returns 400, never
   500. Identifier formats (container, AWB, wagon, UN number, HS code) are checked before saving.
 - **Errors**: a global handler returns generic messages; details are logged on the server only.
@@ -36,7 +39,8 @@ open Critical or High finding. Tests written by the people who built the system 
 - **Uploaded files**: the type is checked from the first bytes, size is capped, files are kept per company, and downloads are
   always an attachment. Files from blocked email senders are never stored.
 - **Webhooks**: Twilio reports must carry a valid `X-Twilio-Signature` and a per-message secret; Paddle webhooks must be
-  correctly signed (5-minute window); the inbound-email address contains a secret and can be restricted to allowed senders;
+  correctly signed (5-minute window) and carry an `event_id`: each event is handled once (a repeat answers `duplicate`,
+  section 1c), and an older change never overwrites a newer one; the inbound-email address contains a secret and can be restricted to allowed senders;
   GPS posts need the company's bearer token.
 - **Outbound requests**: the mailbox reader refuses private-network servers unless you allow them; the map only sends place
   names to the servers you configure.
@@ -52,6 +56,52 @@ open Critical or High finding. Tests written by the people who built the system 
   an administrator sets it and confirms.
 - **Production start**: `NODE_ENV=production`, `JWT_SECRET` and (first start only) `INITIAL_ADMIN_NAME/EMAIL/PASSWORD`
   (12+ characters) are required; the server refuses to start without them. The document-storage settings are checked at start-up too.
+
+### 1a. Row level security fails closed (PostgreSQL)
+
+The mechanism is unchanged: after migrating, the app works as the login-less role `veyra_app` (`SET ROLE`), and every query
+carries `veyra.tenant_id` / `veyra.system` (`set_config(..., false)` on the app's own connection). Stage 4 adds the start-up rule:
+
+| Situation | `NODE_ENV=production` | development / test |
+|---|---|---|
+| Everything in place (role, no superuser/BYPASSRLS, forced RLS and the `tenant_isolation` policy on every company table) | Starts | Starts |
+| `veyra_app` role missing (database user cannot create roles) | **Does not start** | Starts with a warning |
+| A company table without forced RLS or without its policy | **Does not start**, names the tables | Starts with a warning |
+| `DB_RLS=off` | **Does not start** (also on staging or an empty `NODE_ENV`) | Allowed: local debugging only |
+
+Tested in `test/rls-startup.test.js` (one policy is removed through a separate owner connection and a production start must fail).
+
+### 1b. Short download links for documents in R2
+
+Only when `DOCUMENT_STORAGE=r2`. `GET /api/shipments/:id/documents/:docId/download-url` (sign-in and `shipments:read`):
+
+- The load and the document are checked for the signed-in user's company first; the storage key, bucket and file name are read
+  from the database. Nothing in the request (company id, key, bucket, path) is used. Another company's document is `404`.
+- The link is a query-signed S3 SigV4 GET that expires in **at most 300 seconds** (a longer time is refused in code). The signed
+  link also fixes `Content-Disposition: attachment`, a safe content type (PDF, JPEG, PNG, WebP; anything else
+  `application/octet-stream`) and `Cache-Control: private, no-store`; changing any of them breaks the signature.
+- Files encrypted with `DOCUMENT_ENCRYPTION_KEY` cannot be opened by the browser straight from R2, so for them (and for database
+  storage) the answer is `{ "mode": "server" }` with the existing server download link, which checks access on every request.
+- The link, its signature and the file bytes are not written to logs, the activity log or analytics; the answer is
+  `Cache-Control: private, no-store`. A test checks the logs and the activity log.
+
+**R2 CORS** (only needed if the browser fetches the link with `fetch()`/XHR; a plain link or redirect needs none). In Cloudflare →
+R2 → bucket → Settings → CORS policy:
+
+```json
+[{ "AllowedOrigins": ["https://<your Veyra domain>"], "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": [], "MaxAgeSeconds": 300 }]
+```
+
+Never `*` as the origin, never PUT/POST/DELETE, and keep the bucket **private** (no public access, no r2.dev URL). Uploads still
+go through the server.
+
+### 1c. Paddle webhooks are handled once
+
+The existing check (`verifySignature`: HMAC-SHA256, constant-time compare, 5-minute window) is unchanged. After it, the event's
+`event_id` (`evt_...`, required) is written to `paddle_events` (primary key, migration 0020). A repeat of the same event, even at
+the same moment, answers `200 { duplicate: true }` and changes nothing. If handling fails, the row is released so Paddle's retry
+can try again. Events that arrive out of order are stored as `stale` and do not overwrite a newer subscription state
+(compared by the subscription's `updated_at`, or the event's `occurred_at`). Tested in `test/paddle.test.js`.
 
 ## 2. Checks done by the project itself
 

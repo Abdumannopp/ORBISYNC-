@@ -81,7 +81,8 @@ cp .env.example .env      # on Windows: copy .env.example .env
 npm run dev               # http://127.0.0.1:3000, demo accounts, SQLite file in ./data
 ```
 
-- Frontend files live in `public/`; only that folder is served statically.
+- Frontend files live in `public/`; only that folder is served statically. The Shipments and AI Command Center pages are
+  React + TypeScript (`frontend/`, built into `public/app/`, committed): see [docs/FRONTEND.md](docs/FRONTEND.md).
 - `npm run dev` listens on 127.0.0.1 only and creates demo users. `npm start` and `npm run prod` run in **production mode**:
   they refuse to start without `JWT_SECRET` and the `INITIAL_ADMIN_*` variables, and never create demo users.
 - The database is a SQLite file (`DATABASE_PATH`) unless `DATABASE_URL` points to PostgreSQL. Which to use and how data moves

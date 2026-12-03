@@ -312,6 +312,12 @@ Migration 0014 adds two settings columns to companies (reversible). Nothing is r
 
 Migration 0019 adds `tracking_connections`, `tracking_payloads`, `tracking_events` (row level security on PostgreSQL) and the external-OCR consent columns on companies. **Take a backup before deploying.** It can be reversed only while `tracking_events` is empty. Nothing changes for any company until a provider flag is switched on and the company connects it; the OCR consent starts OFF.
 
+### React pages (stage 5)
+
+The Shipments and AI Command Center pages are drawn by React ([docs/FRONTEND.md](docs/FRONTEND.md)). No migration and no new
+build step: the built files (`public/app/`) are in the repository, React is not a production dependency. If anything looks
+wrong on those two pages, set `FRONTEND_REACT_VIEWS=off` (Railway → Variables) and restart: the old pages come back.
+
 ### Security hardening (stage 4)
 
 Migration 0020 adds `paddle_events` (each Paddle webhook event is handled once). **Take a backup before deploying.** It is reversible.

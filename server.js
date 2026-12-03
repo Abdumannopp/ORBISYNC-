@@ -399,6 +399,9 @@ app.use((req, res, next) => {
   return smallJson(req, res, next);
 });
 const PUBLIC_DIR = path.join(__dirname, 'public');
+// React chunks (stage 5) have a content hash in their name, so a browser may keep them; the small entry
+// app/veyra-react.js and every other file are revalidated as before.
+app.use('/app/chunks', express.static(path.join(PUBLIC_DIR, 'app', 'chunks'), { immutable: true, maxAge: '365d', fallthrough: false }));
 app.use(express.static(PUBLIC_DIR));
 
 function readPaging(req) {
@@ -980,6 +983,16 @@ app.post('/api/signup', registerLimiter, async (req, res) => {
   }
 });
 
+// Which pages the React bundle draws (stage 5). "off" switches all of them back to the vanilla pages without a
+// code change (rollback); the default is both.
+const REACT_VIEW_NAMES = ['shipments', 'command'];
+function reactViewsSetting(value = process.env.FRONTEND_REACT_VIEWS) {
+  if (value === undefined || String(value).trim() === '') return [...REACT_VIEW_NAMES];
+  const text = String(value).trim().toLowerCase();
+  if (text === 'off' || text === 'none') return [];
+  return text.split(',').map((item) => item.trim()).filter((item) => REACT_VIEW_NAMES.includes(item));
+}
+
 app.get('/api/config', (req, res) => {
   res.json({
     weightUnit: WEIGHT_UNIT,
@@ -993,7 +1006,8 @@ app.get('/api/config', (req, res) => {
     ai: { enabled: aiGateway.isEnabled() },
     // Which channels can send depends on the company: see GET /api/messaging/status (after sign-in).
     documents: { maxMb: DOC_MAX_BYTES / (1024 * 1024), types: DOC_MIME_TYPES },
-    nexus: { enabled: process.env.NEXUS_ENABLED !== 'false' }
+    nexus: { enabled: process.env.NEXUS_ENABLED !== 'false' },
+    reactViews: reactViewsSetting()
   });
 });
 

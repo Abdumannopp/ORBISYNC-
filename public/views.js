@@ -134,6 +134,30 @@
     return el('span', { class: `tag ${slug(status)}`, text: status });
   }
 
+  /* ---------- React pages (stage 5, Strangler Fig) ---------- */
+  // #/shipments and #/command are React pages (frontend/, built to public/app/). This router stays the only router:
+  // it mounts the React page into the view's container and unmounts it on every other route, so React and the
+  // vanilla code never own the same DOM at the same time. Rollback without a deploy of new code: the server's
+  // FRONTEND_REACT_VIEWS setting (GET /api/config → reactViews) can switch either page back to the vanilla render
+  // functions below; if the React files cannot be loaded, the vanilla page is used automatically.
+  const REACT_CONTAINERS = { shipments: 'shipmentsView', command: 'commandView' };
+  let reactBroken = false;
+  const reactOwns = (view) => Boolean(window.VeyraReact?.isMounted(view));
+  function reactWanted(view) {
+    const wanted = window.VeyraConfig?.reactViews;
+    return !reactBroken && Boolean(REACT_CONTAINERS[view]) && Boolean(window.VeyraReact?.supports(view)) && Array.isArray(wanted) && wanted.includes(view);
+  }
+  function mountReact(view, params) {
+    const container = document.getElementById(REACT_CONTAINERS[view]);
+    if (!container) return;
+    window.VeyraReact.mount(view, container, { params: Object.fromEntries(params) }).catch((error) => {
+      console.warn(`[react] the ${view} page could not load; using the classic page.`, error?.message || error);
+      reactBroken = true;
+      window.VeyraReact?.unmount(view);
+      if (state.view === view) route();
+    });
+  }
+
   /* ---------- router ---------- */
   function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '');
@@ -155,6 +179,9 @@
     state.params = params;
     // A switched-off module's page: the page is shown with a clear note instead of its content.
     const off = window.VeyraModules && !window.VeyraModules.viewAllowed(view) ? window.VeyraModules.moduleOfView(view) : null;
+    const useReact = !off && reactWanted(view);
+    // Leaving a React page (or opening one that is switched off) unmounts it before any vanilla code writes here.
+    window.VeyraReact?.unmountExcept(useReact ? view : null);
     if (off) {
       document.querySelectorAll('.view[data-view]').forEach((node) => node.classList.toggle('hidden', node.dataset.view !== view));
       document.querySelector('.dashboard-panel')?.classList.add('is-wide');
@@ -178,7 +205,13 @@
     });
 
     const search = document.getElementById('globalSearch');
-    if (view === 'shipments') {
+    if (view === 'shipments' && useReact) {
+      if (search) search.value = params.get('q') || '';
+      mountReact('shipments', params);
+    } else if (view === 'command' && useReact) {
+      if (search) search.value = '';
+      mountReact('command', params);
+    } else if (view === 'shipments') {
       state.shipments.status = params.get('status') && STATUS_ORDER.includes(params.get('status')) ? params.get('status') : 'all';
       state.shipments.q = params.get('q') || '';
       state.shipments.page = 1;
@@ -243,6 +276,8 @@
 
   // The server filters, sorts and pages, so this works the same with 50 or 50,000 loads.
   async function renderShipments() {
+    // While the React page is mounted it owns #shipmentsView: ask it to reload instead of drawing here.
+    if (reactOwns('shipments')) return window.VeyraReact.refresh('shipments');
     const container = document.getElementById('shipmentsView');
     if (!container) return;
     if (!currentUser()) return gate(container, 'signin');
@@ -1693,6 +1728,7 @@
   const KIND_LABELS = { review_intake: 'Orders read', book_carrier: 'Carriers ranked', message: 'Messages drafted', check_document: 'Documents checked', attention: 'Warnings raised' };
 
   async function renderCommand() {
+    if (reactOwns('command')) return window.VeyraReact.refresh('command');
     const container = document.getElementById('commandView');
     if (!container) return;
     if (!currentUser()) return gate(container, 'signin');
@@ -2500,6 +2536,8 @@
   }
 
   function onSessionChange() {
+    // A new sign-in (or sign-out) starts the React pages from scratch, like the vanilla state below.
+    window.VeyraReact?.unmountExcept(null);
     state.shipments = { ...state.shipments, items: [], total: 0, allCount: 0, statusCounts: {}, page: 1, loaded: false };
     state.carriers.list = [];
     state.analytics.data = null;
@@ -2529,7 +2567,9 @@
 
     const search = document.getElementById('globalSearch');
     search?.addEventListener('input', () => {
-      if (state.view === 'shipments') {
+      if (state.view === 'shipments' && reactOwns('shipments')) {
+        window.VeyraReact.setSearch(search.value);
+      } else if (state.view === 'shipments') {
         state.shipments.q = search.value;
         const local = document.querySelector('#shipmentsView .search input');
         if (local) local.value = search.value;
@@ -2553,7 +2593,13 @@
     bindNotifications();
   }
 
-  window.VeyraViews = { refresh: refreshAll, onSessionChange, toast, navigate, refreshRoute: () => route() };
+  // openDispatch and setGlobalSearch are used by the React shipments page (the dispatch window and the header
+  // search box stay vanilla).
+  const setGlobalSearch = (value) => {
+    const search = document.getElementById('globalSearch');
+    if (search) search.value = value;
+  };
+  window.VeyraViews = { refresh: refreshAll, onSessionChange, toast, navigate, refreshRoute: () => route(), openDispatch, setGlobalSearch };
 
   document.addEventListener('DOMContentLoaded', () => {
     bindGlobal();

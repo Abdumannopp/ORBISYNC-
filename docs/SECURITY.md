@@ -44,6 +44,7 @@ open Critical or High finding. Tests written by the people who built the system 
   sharing" (off by default, every change in the activity log). Every model call goes through one gateway that takes a
   durable per-company and per-person quota in the database first, removes passwords, keys and tokens from the **text** (document files — PDF and images — are sent unchanged; see AI.md), logs
   the call (tokens, model, status) without prompts or secrets, and accepts only an answer of the expected shape.
+- **Document viewer**: the Content-Security-Policy allows `frame-src 'self'` only so VEYRA can show an uploaded PDF next to its fields. Only the file route with `?inline=1` (PDF, JPEG, PNG, WebP, which are the only types stored) answers with `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`; every other page keeps `frame-ancestors 'none'` and `DENY`.
 - **Module flags** (Team & settings → Modules): a switched-off module's write routes are refused on the server (`403 MODULE_DISABLED`), not only hidden on the screen. They are a product setting, not a permission: roles and the plan are still checked separately.
 - **Activity log**: administrators see who changed accounts, passwords, integrations, payments, customer links, backups and
   data removal.

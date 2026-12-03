@@ -205,6 +205,7 @@ function applyUserChrome(user) {
   document.getElementById('signedOutNote')?.classList.toggle('hidden', Boolean(user));
   if (!user) document.getElementById('navApprovalsBadge')?.classList.add('hidden');
   window.VeyraAi.apply();
+  window.VeyraActions?.applyBar();
 }
 
 function renderDecorations() {
@@ -1729,6 +1730,13 @@ function documentCard(shipmentId, doc, canRead, canDelete) {
     });
     buttons.append(typeSelect);
   }
+  // Analyse: VAULT reads the paper and shows it side by side with the fields; saved only when a person presses Save.
+  if (canRead && window.VeyraActions?.READABLE.includes(doc.type)) {
+    const analyse = createTextElement('button', 'btn btn-primary small', 'Analyse document');
+    analyse.type = 'button';
+    analyse.addEventListener('click', () => window.VeyraActions.analyseDocument(shipmentId, doc));
+    buttons.append(analyse);
+  }
   if (canRead && ['skipped', 'failed'].includes(doc.extractionStatus) && ['cmr', 'pod', 'bill_of_lading', 'air_waybill', 'rail_waybill'].includes(doc.type)) {
     const read = createTextElement('button', 'btn btn-ghost small', 'Read with AI');
     read.type = 'button';
@@ -2084,6 +2092,7 @@ async function openShipmentDetails(shipmentId) {
     if (!shipmentResponse.ok || !eventsResponse.ok) throw new Error('Shipment details unavailable. Sign in and try again.');
     detailsShipmentId = shipment.id;
     window.VeyraModules?.apply(modal);
+    window.VeyraActions?.applyBar();
 
     const driver = [shipment.driverName, shipment.driverPhone].filter(Boolean).join(', ');
     const values = {

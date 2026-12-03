@@ -630,7 +630,8 @@
               </div>
               <div class="head-actions">
                 <button class="btn btn-ghost small" type="button" data-export-csv><svg class="ico sm"><use href="#i-doc" /></svg>Export CSV</button>
-                <button class="btn btn-ghost small" type="button" data-plan-legs>+ Multi-leg order</button>
+                <button class="btn btn-ghost small hidden" type="button" id="actAnalyseOrder">Analyse order text</button>
+                <button class="btn btn-ghost small" type="button" data-plan-legs data-module="multi_leg">+ Multi-leg order</button>
                 <button class="btn btn-primary small" type="button" data-new-shipment>+ New Shipment</button>
               </div>
             </div>
@@ -774,6 +775,12 @@
           <div><dt>Tracking number</dt><dd data-detail="tracking">-</dd></div>
           <div class="span-2"><dt>Last location / ETA</dt><dd data-detail="location">-</dd></div>
         </dl>
+        <div class="ai-actions-bar" id="actionsBar" aria-label="Actions">
+          <strong>Actions</strong>
+          <button class="btn btn-ghost small" type="button" id="actAnalyse">Analyse document</button>
+          <button class="btn btn-ghost small" type="button" id="actRisk">Delay &amp; risk</button>
+          <button class="btn btn-ghost small" type="button" id="actMessage">Prepare message</button>
+        </div>
         <section class="legs-section hidden" id="legsSection" aria-label="Route legs" data-module="multi_leg">
           <div class="detail-timeline-head"><strong>Route legs</strong><span id="legsCount"></span></div>
           <div id="legsBody"></div>
@@ -1032,6 +1039,7 @@
     <script src="compliance.js"></script>
     <script src="retention.js"></script>
     <script src="ai-consent.js"></script>
+    <script src="agent-actions.js"></script>
     <script src="trips.js"></script>
   </body>
 </html>

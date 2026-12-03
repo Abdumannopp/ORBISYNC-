@@ -3,7 +3,8 @@
 // numbers in range. If any check fails, the whole answer is rejected and a person fills the form instead.
 //
 // Field types: 'string', 'numberish' (a number, or text that lib/numbers.js reads later), 'boolean',
-// 'stringArray', 'number' (a real JSON number only). Options: nullable (default true), enum, maxLength, min, max, maxItems.
+// 'stringArray', 'number' (a real JSON number only), 'confidenceMap' ({ field: number 0..1 }). Options: nullable
+// (default true), optional (the key may be missing), enum, maxLength, min, max, maxItems.
 
 function checkField(name, value, rule) {
   if (value === null || value === undefined) return rule.nullable === false ? `${name} is required` : null;
@@ -30,6 +31,11 @@ function checkField(name, value, rule) {
       if (!Array.isArray(value)) return `${name} must be a list`;
       if (rule.maxItems && value.length > rule.maxItems) return `${name} has more than ${rule.maxItems} items`;
       return value.every((item) => typeof item === 'string') ? null : `${name} must be a list of text`;
+    case 'confidenceMap':
+      if (typeof value !== 'object' || Array.isArray(value)) return `${name} must be an object`;
+      if (Object.keys(value).length > 40) return `${name} has too many entries`;
+      return Object.values(value).every((item) => item === null || (typeof item === 'number' && Number.isFinite(item) && item >= 0 && item <= 1))
+        ? null : `${name} values must be numbers from 0 to 1`;
     default:
       return `${name} has an unknown rule`;
   }
@@ -41,6 +47,7 @@ function validateShape(raw, schema) {
   const errors = [];
   for (const [name, rule] of Object.entries(schema)) {
     if (!Object.prototype.hasOwnProperty.call(raw, name)) {
+      if (rule.optional) continue;
       errors.push(`${name} is missing`);
       continue;
     }
@@ -63,7 +70,9 @@ const FLOW_SCHEMA = {
 const CMR_SCHEMA = {
   consignor: text(), consignee: text(), carrier: text(), placeOfLoading: text(), placeOfDelivery: text(), date: text(40),
   truckPlate: text(60), grossWeight: { type: 'numberish' }, weightUnit: { type: 'string', enum: WEIGHT_UNITS },
-  packages: { type: 'numberish' }, goods: text(), signedByConsignee: { type: 'boolean' }, notes: text(600)
+  packages: { type: 'numberish' }, goods: text(), signedByConsignee: { type: 'boolean' }, notes: text(600),
+  // How sure the model is of each field (0..1). Optional: an answer without it is still accepted.
+  fieldConfidence: { type: 'confidenceMap', optional: true }
 };
 
 const TRANSPORT_SCHEMA = {
@@ -71,7 +80,8 @@ const TRANSPORT_SCHEMA = {
   flightNumber: text(40), trainNo: text(80), from: text(), to: text(), date: text(40),
   containerNumbers: { type: 'stringArray', maxItems: 50, nullable: false }, wagonNumbers: { type: 'stringArray', maxItems: 50, nullable: false },
   pieces: { type: 'numberish' }, grossWeight: { type: 'numberish' }, weightUnit: { type: 'string', enum: WEIGHT_UNITS },
-  goods: text(), notes: text(600)
+  goods: text(), notes: text(600),
+  fieldConfidence: { type: 'confidenceMap', optional: true }
 };
 
 module.exports = { validateShape, FLOW_SCHEMA, CMR_SCHEMA, TRANSPORT_SCHEMA, WEIGHT_UNITS };

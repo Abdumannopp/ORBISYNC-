@@ -430,7 +430,8 @@
 
     const mode = document.createElement('select');
     mode.name = 'mode';
-    Object.entries(MODES).forEach(([value, label]) => mode.append(Object.assign(document.createElement('option'), { value, textContent: label })));
+    // Only the modes whose module is on (Team & settings → Modules); the server refuses the others anyway.
+    Object.entries(MODES).filter(([value]) => window.VeyraModules?.modeAllowed(value) !== false).forEach(([value, label]) => mode.append(Object.assign(document.createElement('option'), { value, textContent: label })));
     mode.value = leg?.mode || 'OCEAN';
     mode.disabled = editing && leg.status !== 'Planned';
     const carrier = document.createElement('select');
@@ -486,7 +487,8 @@
       const row = text('div', 'planner-leg shipment-form-grid');
       const mode = document.createElement('select');
       mode.name = 'mode';
-      Object.entries(MODES).forEach(([value, label]) => mode.append(Object.assign(document.createElement('option'), { value, textContent: label })));
+      // Only the modes whose module is on (Team & settings → Modules); the server refuses the others anyway.
+    Object.entries(MODES).filter(([value]) => window.VeyraModules?.modeAllowed(value) !== false).forEach(([value, label]) => mode.append(Object.assign(document.createElement('option'), { value, textContent: label })));
       mode.value = preset.mode || 'ROAD';
       const remove = text('button', 'btn btn-ghost small planner-remove', 'Remove');
       remove.type = 'button';

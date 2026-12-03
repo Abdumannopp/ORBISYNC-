@@ -162,12 +162,12 @@
             <a href="#/shipments?status=Pending%20Approval" data-nav="approvals"><svg class="ico"><use href="#i-check-square" /></svg>Approvals <span class="nav-badge hidden" id="navApprovalsBadge">0</span></a>
             <a href="#/inbox" data-nav="inbox"><svg class="ico"><use href="#i-bell" /></svg>Inbox &amp; tasks <span class="nav-badge hidden" id="navInboxBadge">0</span></a>
             <a href="#/carriers" data-nav="carriers"><svg class="ico"><use href="#i-carrier" /></svg>Carriers</a>
-            <a href="#/command" data-nav="command"><svg class="ico"><use href="#i-sparkle" /></svg>AI Command Center</a>
-            <a href="#/automation" data-nav="automation"><svg class="ico"><use href="#i-plug" /></svg>Automation Studio</a>
+            <a href="#/command" data-nav="command" data-module="automations"><svg class="ico"><use href="#i-sparkle" /></svg>AI Command Center</a>
+            <a href="#/automation" data-nav="automation" data-module="automations"><svg class="ico"><use href="#i-plug" /></svg>Automation Studio</a>
             <a href="#/agents" data-nav="agents"><svg class="ico"><use href="#i-bolt" /></svg>AI Agents</a>
             <a href="#/analytics" data-nav="analytics"><svg class="ico"><use href="#i-chart" /></svg>Analytics</a>
             <a href="#/billing" data-nav="billing" class="hidden" id="navBilling"><svg class="ico"><use href="#i-wallet" /></svg>Billing</a>
-            <a href="#/settings" data-nav="settings" class="hidden" id="navSettings"><svg class="ico"><use href="#i-gear" /></svg>Team &amp; settings</a>
+            <a href="#/settings" data-nav="settings" id="navSettings"><svg class="ico"><use href="#i-gear" /></svg>Team &amp; settings</a>
           </nav>
           <div class="side-promo">
             <span class="side-promo-wave" aria-hidden="true"></span>
@@ -433,6 +433,15 @@
                 <div class="head-sub">People, integrations, backups and the activity log.</div>
               </div>
             </div>
+          <div class="card admin-panel hidden" id="modulesPanel">
+            <div class="admin-panel-header">
+              <div>
+                <h3 class="head-label small">Modules</h3>
+                <div class="head-sub">The parts of VEYRA your company uses. Core modules are always on; optional ones appear in the menu and the load window when switched on.</div>
+              </div>
+            </div>
+            <div data-modules-body></div>
+          </div>
           <div class="card admin-panel hidden" id="aiConsentPanel">
             <div class="admin-panel-header">
               <div>
@@ -765,16 +774,16 @@
           <div><dt>Tracking number</dt><dd data-detail="tracking">-</dd></div>
           <div class="span-2"><dt>Last location / ETA</dt><dd data-detail="location">-</dd></div>
         </dl>
-        <section class="legs-section hidden" id="legsSection" aria-label="Route legs">
+        <section class="legs-section hidden" id="legsSection" aria-label="Route legs" data-module="multi_leg">
           <div class="detail-timeline-head"><strong>Route legs</strong><span id="legsCount"></span></div>
           <div id="legsBody"></div>
           <div class="detail-actions"><button class="btn btn-ghost small hidden" type="button" id="legAdd">Add a leg</button></div>
         </section>
-        <section class="legs-section hidden" id="coldSection" aria-label="Temperature">
+        <section class="legs-section hidden" id="coldSection" aria-label="Temperature" data-module="cold_chain">
           <div class="detail-timeline-head"><strong>Temperature</strong><span id="coldCount"></span></div>
           <div id="coldBody"></div>
         </section>
-        <section class="legs-section hidden" id="complianceSection" aria-label="Customs and dangerous goods">
+        <section class="legs-section hidden" id="complianceSection" aria-label="Customs and dangerous goods" data-module="compliance">
           <div class="detail-timeline-head"><strong>Customs &amp; dangerous goods</strong><span id="complianceCount"></span></div>
           <div id="complianceBody"></div>
         </section>
@@ -832,7 +841,7 @@
 
         <div class="detail-timeline-head"><strong>Documents</strong><span id="documentsStatus"></span></div>
         <form class="tracking-form document-form hidden" id="documentForm">
-          <label>Type<select name="type"><option value="cmr">CMR</option><option value="pod">Proof of delivery</option><option value="bill_of_lading">Bill of lading (B/L)</option><option value="air_waybill">Air waybill (AWB)</option><option value="rail_waybill">Rail note (CIM/SMGS)</option><option value="other">Other</option></select></label>
+          <label>Type<select name="type"><option value="cmr">CMR</option><option value="pod">Proof of delivery</option><option value="bill_of_lading" data-module="ocean">Bill of lading (B/L)</option><option value="air_waybill" data-module="air">Air waybill (AWB)</option><option value="rail_waybill" data-module="rail">Rail note (CIM/SMGS)</option><option value="other">Other</option></select></label>
           <label>File (PDF, JPG, PNG, WebP)<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required /></label>
           <div class="tracking-form-footer span-2">
             <p class="shipment-form-message" id="documentFormMessage" role="status"></p>
@@ -1014,6 +1023,7 @@
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
     <script src="plan-ui.js"></script>
+    <script src="modules.js"></script>
     <script src="script.js"></script>
     <script src="assistant.js"></script>
     <script src="views.js"></script>

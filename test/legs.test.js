@@ -13,6 +13,7 @@ const legsLib = require('../lib/legs');
 const database = require('../database');
 const { runAsSystem } = require('../lib/tenant-context');
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = database;
 
 let server; let base; let admin; let operator; let other;
@@ -40,6 +41,8 @@ before(async () => {
   operator = await login('demo@veyra.ai', 'demo123');
   await call(admin, 'POST', '/api/platform/tenants', { companyName: 'Other Freight', adminName: 'Olga', adminEmail: 'olga@other.example', adminPassword: 'OtherPass2026' });
   other = await login('olga@other.example', 'OtherPass2026');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, other);
 });
 after(async () => {
   await new Promise((resolve) => server.close(resolve));

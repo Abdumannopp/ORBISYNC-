@@ -26,6 +26,16 @@ This guide needs no technical knowledge. It explains how to take one load in VEY
    - If something goes wrong: **Exception**.
    - If a booked truck is cancelled before pickup: Dispatched → **Cancelled**.
 
+## Modules: keep the menu to what you use
+
+In **Team & settings → Modules** (always in the left menu) an administrator chooses the optional parts of VEYRA: multi-leg loads (with rail, ocean, air, warehouse and last mile), cold chain, customs & dangerous goods, document reading by AI and automations. The core (shipments, tracking, quotes, carriers, inbox, analytics) is always on.
+
+- A new company starts with the core only. A company that used VEYRA before keeps everything on until an administrator switches something off.
+- A module that is off disappears from the menu and the load window. Opening its page shows "Module disabled — ask your administrator".
+- Switching off hides; it deletes nothing. Switch it on again and the data is back.
+- Your plan is a separate thing: document reading by AI needs both the module switched on and a plan with AI.
+- Every change is in the activity log.
+
 ## Adding staff
 
 On a live server nobody can sign themselves up. The admin adds staff: **Dashboard → Operations Console → Team Access → Add user**. Give the starting password to the person in private. When someone leaves, **Disable** removes their access immediately.

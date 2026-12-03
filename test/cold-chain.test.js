@@ -12,6 +12,7 @@ delete process.env.GEMINI_API_KEY;
 
 const rules = require('../lib/cold-chain');
 const { app, initialize } = require('../server');
+const { enableAllModules } = require('./helpers/modules');
 const { db } = require('../database');
 const nexus = require('../agents/nexus');
 
@@ -34,6 +35,8 @@ before(async () => {
   operator = await login('demo@veyra.ai', 'demo123');
   await call(admin, 'POST', '/api/platform/tenants', { companyName: 'Other Cold', adminName: 'Olga', adminEmail: 'olga@cold.example', adminPassword: 'OtherPass2026' });
   other = await login('olga@cold.example', 'OtherPass2026');
+  // A new company starts with the core modules only; this one uses the optional functions under test.
+  await enableAllModules(base, other);
   const created = await json(admin, 'POST', '/api/shipments', { customer: 'Fresh Fruit', origin: 'Tashkent', destination: 'Moscow', pickup: '2026-12-01', delivery: '2026-12-06', weight: 18000, equipment: 'Reefer' });
   id = created.body.shipment.id;
 });

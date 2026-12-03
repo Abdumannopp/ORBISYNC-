@@ -132,6 +132,9 @@ const {
   listMessages,
   recordAgentTask,
   getAiConsent,
+  getEnabledModules,
+  getStoredModules,
+  setEnabledModules,
   setAiConsent,
   getAgentUsage,
   listCarriersWithStats,
@@ -192,6 +195,7 @@ const plans = require('./lib/plans');
 const paddle = require('./integrations/paddle');
 const legal = require('./lib/legal');
 const nexus = require('./agents/nexus');
+const modulesLib = require('./lib/modules');
 const { parseInbound, senderAllowed, mentionedShipmentIds, guessDocumentType, stripHtml } = require('./lib/inbound-email');
 const messaging = require('./integrations/messaging');
 const geo = require('./integrations/geo');
@@ -833,6 +837,55 @@ const needsPlan = (capability) => async (req, res, next) => {
     return sendError(res, error, 'Plan check failed.', 'plan');
   }
 };
+// Tenant module flags (lib/modules.js), separate from the plan: the plan says what the company paid for, the flags say
+// what it switched on. A switched-off module's screens are hidden and its write routes answer 403 MODULE_DISABLED.
+async function modulesOf(req) {
+  if (!req.veyraModules) req.veyraModules = await getEnabledModules(req.user.tenantId);
+  return req.veyraModules;
+}
+function moduleDisabled(res, key) {
+  return res.status(403).json({
+    success: false, code: 'MODULE_DISABLED', module: key,
+    message: `Module disabled — ask your administrator. ${modulesLib.LABELS[key] || key} is switched off for your company (Team & settings → Modules).`
+  });
+}
+const requireModule = (...keys) => async (req, res, next) => {
+  try {
+    const enabled = await modulesOf(req);
+    const off = keys.find((key) => !enabled[key]);
+    return off ? moduleDisabled(res, off) : next();
+  } catch (error) {
+    return sendError(res, error, 'Module check failed.', 'modules');
+  }
+};
+// Legs: the modules of the modes named in the request (POST /api/v2/shipments, POST .../legs, PATCH a leg).
+const requireLegModes = async (req, res, next) => {
+  try {
+    const enabled = await modulesOf(req);
+    const modes = [req.body?.mode, ...(Array.isArray(req.body?.legs) ? req.body.legs.map((leg) => leg?.mode) : [])]
+      .filter((mode) => typeof mode === 'string').map((mode) => mode.trim().toUpperCase());
+    const several = Array.isArray(req.body?.legs) && req.body.legs.length > 1;
+    if ((several || modes.some((mode) => mode !== 'ROAD')) && !enabled.multi_leg) return moduleDisabled(res, 'multi_leg');
+    const off = modes.map((mode) => modulesLib.MODE_MODULE[mode]).find((key) => key && !enabled[key]);
+    return off ? moduleDisabled(res, off) : next();
+  } catch (error) {
+    return sendError(res, error, 'Module check failed.', 'modules');
+  }
+};
+// A route on an existing leg: multi-leg, plus the module of that leg's mode. An unknown leg is left to the route (404).
+const requireLegModule = async (req, res, next) => {
+  try {
+    const enabled = await modulesOf(req);
+    if (!enabled.multi_leg) return moduleDisabled(res, 'multi_leg');
+    const legId = positiveId(req.params.id);
+    const leg = legId ? await getLeg(req.user.tenantId, legId) : null;
+    const key = leg ? modulesLib.MODE_MODULE[leg.mode] : null;
+    return key && !enabled[key] ? moduleDisabled(res, key) : next();
+  } catch (error) {
+    return sendError(res, error, 'Module check failed.', 'modules');
+  }
+};
+
 async function requireShipmentRoom(tenantId) {
   plans.assertCanAddShipment(await planOf(tenantId), await countShipmentsThisMonth(tenantId));
 }
@@ -1499,7 +1552,7 @@ app.get('/api/tracking/overview', authMiddleware, requirePermission('shipments:r
    ========================================================= */
 const workflowId = (value) => (/^\d{1,9}$/.test(String(value)) ? Number(value) : null);
 
-app.get('/api/automation/studio', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+app.get('/api/automation/studio', authMiddleware, requirePermission('shipments:read'), requireModule('automations'), async (req, res) => {
   try {
     const [tenant, workflows, runs, stats] = await Promise.all([
       getTenant(req.user.tenantId), listWorkflows(req.user.tenantId), listWorkflowRuns(req.user.tenantId, 50), getWorkflowStats(req.user.tenantId)
@@ -1538,7 +1591,7 @@ app.get('/api/automation/studio', authMiddleware, requirePermission('shipments:r
   }
 });
 
-app.post('/api/automation/workflows', authMiddleware, requirePermission('settings:write'), needsPlan('workflows'), async (req, res) => {
+app.post('/api/automation/workflows', authMiddleware, requirePermission('settings:write'), needsPlan('workflows'), requireModule('automations'), async (req, res) => {
   try {
     const fields = studio.validateWorkflow(req.body);
     const workflow = await createWorkflow(req.user.tenantId, fields, req.user.id, studio.LIMITS.perCompany);
@@ -1549,7 +1602,7 @@ app.post('/api/automation/workflows', authMiddleware, requirePermission('setting
   }
 });
 
-app.put('/api/automation/workflows/:id', authMiddleware, requirePermission('settings:write'), needsPlan('workflows'), async (req, res) => {
+app.put('/api/automation/workflows/:id', authMiddleware, requirePermission('settings:write'), needsPlan('workflows'), requireModule('automations'), async (req, res) => {
   try {
     const id = workflowId(req.params.id);
     if (!id) return res.status(404).json({ success: false, message: 'Workflow not found.' });
@@ -1562,7 +1615,7 @@ app.put('/api/automation/workflows/:id', authMiddleware, requirePermission('sett
   }
 });
 
-app.patch('/api/automation/workflows/:id', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+app.patch('/api/automation/workflows/:id', authMiddleware, requirePermission('settings:write'), requireModule('automations'), async (req, res) => {
   try {
     const id = workflowId(req.params.id);
     if (!id || typeof req.body?.enabled !== 'boolean') return res.status(400).json({ success: false, message: 'Send enabled: true or false.' });
@@ -1575,7 +1628,7 @@ app.patch('/api/automation/workflows/:id', authMiddleware, requirePermission('se
   }
 });
 
-app.delete('/api/automation/workflows/:id', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+app.delete('/api/automation/workflows/:id', authMiddleware, requirePermission('settings:write'), requireModule('automations'), async (req, res) => {
   try {
     const id = workflowId(req.params.id);
     const current = id ? await getWorkflow(req.user.tenantId, id) : null;
@@ -1589,7 +1642,7 @@ app.delete('/api/automation/workflows/:id', authMiddleware, requirePermission('s
 });
 
 // "Run test": checks a rule (saved or not yet saved) against one load. Changes nothing.
-app.post('/api/automation/test', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+app.post('/api/automation/test', authMiddleware, requirePermission('shipments:read'), requireModule('automations'), async (req, res) => {
   try {
     const workflow = studio.validateWorkflow(req.body?.workflow);
     const shipmentId = parseShipmentId(req.body?.shipmentId);
@@ -1613,7 +1666,7 @@ app.post('/api/automation/test', authMiddleware, requirePermission('shipments:re
 /* =========================================================
    AI COMMAND CENTER: what the agents do for this company, and its switches
    ========================================================= */
-app.get('/api/ai/command-center', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+app.get('/api/ai/command-center', authMiddleware, requirePermission('shipments:read'), requireModule('automations'), async (req, res) => {
   try {
     const [tenant, stats, loads] = await Promise.all([
       getTenant(req.user.tenantId),
@@ -1693,6 +1746,49 @@ app.put('/api/settings/ai-consent', authMiddleware, requirePermission('settings:
   }
 });
 
+/* ---------- module flags: which optional business functions the company uses ---------- */
+// Everyone in the company may read them (the screens follow them); only settings:write may change them. Every flag
+// that changes is one line in the activity log. The plan is shown next to each module but is a separate check.
+async function modulesView(req, enabled) {
+  const plan = await planOf(req.user.tenantId);
+  return { enabled: Object.fromEntries(modulesLib.KEYS.map((key) => [key, Boolean(enabled[key])])), legacy: Boolean(enabled.legacy), modules: modulesLib.describe(enabled, plan.capabilities), canChange: hasPermission(req.user, 'settings:write') };
+}
+
+app.get('/api/settings/modules', authMiddleware, async (req, res) => {
+  try {
+    return res.json({ success: true, ...(await modulesView(req, await getEnabledModules(req.user.tenantId))) });
+  } catch (error) {
+    return sendError(res, error, 'Modules unavailable.', 'modules');
+  }
+});
+
+app.put('/api/settings/modules', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+  let changes;
+  try {
+    changes = modulesLib.validateChange(req.body?.modules);
+  } catch (error) {
+    if (error instanceof modulesLib.ModuleInputError) return res.status(400).json({ success: false, code: 'MODULES_INVALID', message: error.message });
+    throw error;
+  }
+  try {
+    const before = await getEnabledModules(req.user.tenantId);
+    // A sub-module cannot be on without its parent (rail needs multi_leg): say so instead of saving a switch that does nothing.
+    const preview = modulesLib.resolve(modulesLib.nextStored(await getStoredModules(req.user.tenantId), changes));
+    const blocked = Object.entries(changes).find(([key, on]) => on && !preview[key]);
+    if (blocked) {
+      const parent = modulesLib.OPTIONAL.find((module) => module.key === blocked[0]).requires.find((key) => !preview[key]);
+      return res.status(400).json({ success: false, code: 'MODULES_INVALID', message: `${modulesLib.LABELS[blocked[0]]} needs ${modulesLib.LABELS[parent]} switched on.` });
+    }
+    const after = await setEnabledModules(req.user.tenantId, changes);
+    for (const key of modulesLib.OPTIONAL_KEYS) {
+      if (Boolean(before[key]) !== Boolean(after[key])) audit(req, 'settings.module', `${modulesLib.LABELS[key]} (${key}): ${after[key] ? 'ON' : 'OFF'}`);
+    }
+    return res.json({ success: true, ...(await modulesView(req, after)) });
+  } catch (error) {
+    return sendError(res, error, 'Modules could not be saved.', 'modules save');
+  }
+});
+
 /* ---------- retention (Phase 6.2): how long old detail is kept ---------- */
 async function sendRetention(res, tenantId, extra = {}) {
   const { settings, lastRun } = await coldChainDb.getRetention(tenantId);
@@ -1744,7 +1840,7 @@ app.post('/api/settings/retention/run', authMiddleware, requirePermission('setti
 });
 
 // Switch automatic jobs on or off for this company (administrators). Only known keys and true/false are accepted.
-app.put('/api/settings/automations', authMiddleware, requirePermission('settings:write'), async (req, res) => {
+app.put('/api/settings/automations', authMiddleware, requirePermission('settings:write'), requireModule('automations'), async (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const keys = Object.keys(body);
   if (!keys.length || keys.some((key) => !Object.prototype.hasOwnProperty.call(nexus.AUTOMATIONS, key) || typeof body[key] !== 'boolean')) {
@@ -2725,7 +2821,8 @@ app.get('/api/shipments/:id/documents', authMiddleware, requirePermission('shipm
   try {
     if (!(await getShipment(req.user.tenantId, shipmentId))) return res.status(404).json({ success: false, message: 'Shipment not found.' });
     // "Reading" is on only when the model is set up AND the company's plan includes the AI agents (same rule as the extract route).
-    const reads = aiGateway.isEnabled() && (await planOf(req.user.tenantId)).capabilities.includes('ai');
+    // Reading needs the AI on the server, the plan AND the company's "Document reading" module.
+    const reads = aiGateway.isEnabled() && (await planOf(req.user.tenantId)).capabilities.includes('ai') && Boolean((await modulesOf(req)).vault_ai);
     return res.json({ success: true, documents: await listDocuments(req.user.tenantId, shipmentId), readsDocuments: reads });
   } catch (error) {
     return sendError(res, error, 'Documents unavailable.', 'documents list');
@@ -2779,7 +2876,7 @@ app.get('/api/shipments/:id/documents/:docId/file', authMiddleware, requirePermi
 });
 
 // Read (or re-read) a document with VAULT. Runs in the background; the list shows the result.
-app.post('/api/shipments/:id/documents/:docId/extract', authMiddleware, requirePermission('shipments:document'), needsPlan('ai'), async (req, res) => {
+app.post('/api/shipments/:id/documents/:docId/extract', authMiddleware, requirePermission('shipments:document'), needsPlan('ai'), requireModule('vault_ai'), async (req, res) => {
   const shipmentId = parseShipmentId(req.params.id);
   const docId = Number(req.params.docId);
   if (!shipmentId || !Number.isInteger(docId) || docId <= 0) return res.status(400).json({ success: false, message: 'Valid IDs are required.' });
@@ -3097,10 +3194,19 @@ app.get('/api/me', authMiddleware, async (req, res) => {
   } catch (error) {
     console.error('[me] plan unavailable:', error.message);
   }
+  // The company's module flags: the side menu, the routes and the load window follow them.
+  let modules = null;
+  try {
+    const enabled = await getEnabledModules(req.user.tenantId);
+    modules = Object.fromEntries(modulesLib.KEYS.map((key) => [key, Boolean(enabled[key])]));
+  } catch (error) {
+    console.error('[me] modules unavailable:', error.message);
+  }
   res.json({
     success: true,
     region: req.user.region,
     plan,
+    modules,
     user: {
       id: req.user.id,
       email: req.user.email,
@@ -3517,7 +3623,7 @@ async function sendColdChain(res, tenantId, shipmentId, status = 200, extra = {}
   return res.status(status).json({ success: true, shipmentId: `SHP-${shipmentId}`, ...data, excursions: coldChain.excursions(data.readings, data.range), ...extra });
 }
 
-app.get('/api/v2/shipments/:id/temperatures', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+app.get('/api/v2/shipments/:id/temperatures', authMiddleware, requirePermission('shipments:read'), requireModule('cold_chain'), async (req, res) => {
   try {
     const shipmentId = parseShipmentId(req.params.id);
     if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
@@ -3528,7 +3634,7 @@ app.get('/api/v2/shipments/:id/temperatures', authMiddleware, requirePermission(
 });
 
 // { min, max } in °C, or { min: null, max: null } to clear.
-app.put('/api/v2/shipments/:id/temperature-range', authMiddleware, requirePermission('shipments:status'), async (req, res) => {
+app.put('/api/v2/shipments/:id/temperature-range', authMiddleware, requirePermission('shipments:status'), requireModule('cold_chain'), async (req, res) => {
   try {
     const shipmentId = parseShipmentId(req.params.id);
     if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
@@ -3547,7 +3653,7 @@ app.put('/api/v2/shipments/:id/temperature-range', authMiddleware, requirePermis
 });
 
 // { celsius, recordedAt?, legId?, note? }. A reading outside the range makes NEXUS raise a task.
-app.post('/api/v2/shipments/:id/temperatures', authMiddleware, requirePermission('shipments:track'), async (req, res) => {
+app.post('/api/v2/shipments/:id/temperatures', authMiddleware, requirePermission('shipments:track'), requireModule('cold_chain'), async (req, res) => {
   try {
     const shipmentId = parseShipmentId(req.params.id);
     if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
@@ -3569,7 +3675,7 @@ app.post('/api/v2/shipments/:id/temperatures', authMiddleware, requirePermission
 });
 
 // A new order made of legs. The load's own status and price follow its legs.
-app.post('/api/v2/shipments', authMiddleware, requirePermission('shipments:create'), async (req, res) => {
+app.post('/api/v2/shipments', authMiddleware, requirePermission('shipments:create'), requireLegModes, async (req, res) => {
   try {
     const { customer, reference, origin, destination, pickup, delivery, weight, equipment } = req.body || {};
     const pickupDate = parseIsoDate(pickup);
@@ -3617,7 +3723,7 @@ app.post('/api/v2/shipments', authMiddleware, requirePermission('shipments:creat
   }
 });
 
-app.post('/api/v2/shipments/:id/legs', authMiddleware, requirePermission('shipments:dispatch'), async (req, res) => {
+app.post('/api/v2/shipments/:id/legs', authMiddleware, requirePermission('shipments:dispatch'), requireModule('multi_leg'), requireLegModes, async (req, res) => {
   try {
     const shipmentId = parseShipmentId(req.params.id);
     if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
@@ -3643,7 +3749,7 @@ app.get('/api/v2/legs/:id', authMiddleware, requirePermission('shipments:read'),
   }
 });
 
-app.patch('/api/v2/legs/:id', authMiddleware, requirePermission('shipments:dispatch'), async (req, res) => {
+app.patch('/api/v2/legs/:id', authMiddleware, requirePermission('shipments:dispatch'), requireLegModule, requireLegModes, async (req, res) => {
   try {
     const legId = positiveId(req.params.id);
     const current = legId ? await getLeg(req.user.tenantId, legId) : null;
@@ -3658,7 +3764,7 @@ app.patch('/api/v2/legs/:id', authMiddleware, requirePermission('shipments:dispa
   }
 });
 
-app.post('/api/v2/legs/:id/status', authMiddleware, async (req, res) => {
+app.post('/api/v2/legs/:id/status', authMiddleware, requireLegModule, async (req, res) => {
   try {
     const legId = positiveId(req.params.id);
     const status = String(req.body?.status || '');
@@ -3703,7 +3809,7 @@ async function sendCompliance(res, tenantId, shipmentId, status = 200) {
   });
 }
 
-app.get('/api/v2/shipments/:id/compliance', authMiddleware, requirePermission('shipments:read'), async (req, res) => {
+app.get('/api/v2/shipments/:id/compliance', authMiddleware, requirePermission('shipments:read'), requireModule('compliance'), async (req, res) => {
   try {
     const shipmentId = parseShipmentId(req.params.id);
     if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
@@ -3714,7 +3820,7 @@ app.get('/api/v2/shipments/:id/compliance', authMiddleware, requirePermission('s
 });
 
 // The whole record each time (fields left out are cleared).
-app.put('/api/v2/shipments/:id/compliance', authMiddleware, requirePermission('shipments:status'), async (req, res) => {
+app.put('/api/v2/shipments/:id/compliance', authMiddleware, requirePermission('shipments:status'), requireModule('compliance'), async (req, res) => {
   try {
     const shipmentId = parseShipmentId(req.params.id);
     if (!shipmentId) return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
@@ -3747,7 +3853,7 @@ function lastMileInput(res, read) {
   }
 }
 
-app.post('/api/v2/legs/:id/stops', authMiddleware, requirePermission('shipments:status'), async (req, res) => {
+app.post('/api/v2/legs/:id/stops', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'last_mile'), async (req, res) => {
   try {
     const legId = positiveId(req.params.id);
     const leg = legId ? await getLeg(req.user.tenantId, legId) : null;
@@ -3804,11 +3910,11 @@ async function stopAction(req, res, action) {
     return sendError(res, error, 'The stop could not be changed.', `stop ${action}`);
   }
 }
-app.post('/api/v2/stops/:id/deliver', authMiddleware, requirePermission('shipments:status'), (req, res) => stopAction(req, res, 'deliver'));
-app.post('/api/v2/stops/:id/fail', authMiddleware, requirePermission('shipments:status'), (req, res) => stopAction(req, res, 'fail'));
-app.post('/api/v2/stops/:id/retry', authMiddleware, requirePermission('shipments:status'), (req, res) => stopAction(req, res, 'retry'));
+app.post('/api/v2/stops/:id/deliver', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'last_mile'), (req, res) => stopAction(req, res, 'deliver'));
+app.post('/api/v2/stops/:id/fail', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'last_mile'), (req, res) => stopAction(req, res, 'fail'));
+app.post('/api/v2/stops/:id/retry', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'last_mile'), (req, res) => stopAction(req, res, 'retry'));
 
-app.delete('/api/v2/stops/:id', authMiddleware, requirePermission('shipments:status'), async (req, res) => {
+app.delete('/api/v2/stops/:id', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'last_mile'), async (req, res) => {
   try {
     const stopId = positiveId(req.params.id);
     const stop = stopId ? await coldChainDb.getStop(req.user.tenantId, stopId) : null;
@@ -3863,10 +3969,10 @@ async function warehouseAction(req, res, action) {
     return sendError(res, error, action === 'receive' ? 'The goods could not be received.' : 'The goods could not be released.', `warehouse ${action}`);
   }
 }
-app.post('/api/v2/legs/:id/warehouse/receive', authMiddleware, requirePermission('shipments:status'), (req, res) => warehouseAction(req, res, 'receive'));
-app.post('/api/v2/legs/:id/warehouse/release', authMiddleware, requirePermission('shipments:status'), (req, res) => warehouseAction(req, res, 'release'));
+app.post('/api/v2/legs/:id/warehouse/receive', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'warehouse'), (req, res) => warehouseAction(req, res, 'receive'));
+app.post('/api/v2/legs/:id/warehouse/release', authMiddleware, requirePermission('shipments:status'), requireModule('multi_leg', 'warehouse'), (req, res) => warehouseAction(req, res, 'release'));
 
-app.post('/api/v2/legs/:id/tracking', authMiddleware, requirePermission('shipments:track'), async (req, res) => {
+app.post('/api/v2/legs/:id/tracking', authMiddleware, requirePermission('shipments:track'), requireLegModule, async (req, res) => {
   try {
     const legId = positiveId(req.params.id);
     const location = typeof req.body?.location === 'string' ? req.body.location.trim() : '';
@@ -3886,7 +3992,7 @@ app.post('/api/v2/legs/:id/tracking', authMiddleware, requirePermission('shipmen
 });
 
 // A delivered leg is paid to its carrier (paid: false undoes it).
-app.put('/api/v2/legs/:id/payment', authMiddleware, requirePermission('shipments:finance'), async (req, res) => {
+app.put('/api/v2/legs/:id/payment', authMiddleware, requirePermission('shipments:finance'), requireLegModule, async (req, res) => {
   try {
     const legId = positiveId(req.params.id);
     if (!legId || typeof req.body?.paid !== 'boolean') return res.status(400).json({ success: false, message: 'A leg and paid: true or false are required.' });

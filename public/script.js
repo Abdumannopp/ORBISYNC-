@@ -33,12 +33,18 @@ let dashboardDays = 7;
 
 /* ---------- region settings (units, currency, equipment, sign-up) ---------- */
 const DEFAULT_EQUIPMENT = ['Dry Van', 'Tent / Curtainsider', 'Reefer', 'Flatbed', 'LTL', 'Expedited'];
-window.VeyraConfig = { weightUnit: 'kg', currency: 'USD', timeZone: 'UTC', locale: 'en-US', equipment: DEFAULT_EQUIPMENT, registration: 'open' };
+// reactViews: pages drawn by the React bundle (stage 5); the server can switch them back to vanilla (FRONTEND_REACT_VIEWS).
+window.VeyraConfig = { weightUnit: 'kg', currency: 'USD', timeZone: 'UTC', locale: 'en-US', equipment: DEFAULT_EQUIPMENT, registration: 'open', reactViews: ['shipments', 'command'] };
 
 async function loadConfig() {
   try {
     const response = await fetch('/api/config');
-    if (response.ok) window.VeyraConfig = { ...window.VeyraConfig, ...(await response.json()) };
+    if (response.ok) {
+      const before = JSON.stringify(window.VeyraConfig.reactViews);
+      window.VeyraConfig = { ...window.VeyraConfig, ...(await response.json()) };
+      // The server switched a page between React and vanilla: draw the open page again the right way.
+      if (JSON.stringify(window.VeyraConfig.reactViews) !== before) window.VeyraViews?.refreshRoute?.();
+    }
   } catch (_) {
     // Keep defaults; the API will still validate everything.
   }

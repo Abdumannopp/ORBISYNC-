@@ -15,6 +15,9 @@ open Critical or High finding. Tests written by the people who built the system 
 
 ## 1. Controls in the application
 
+- **React pages** (Shipments, AI Command Center; [FRONTEND.md](FRONTEND.md)): a same-origin module (`app/veyra-react.js`)
+  and hashed chunks, no inline script and no `eval`, so the CSP stays `script-src 'self'`. They use the same HttpOnly cookie
+  and keep no token; text is rendered by React (escaped), never as HTML. A test checks the sources and the built files.
 - **XSS**: the frontend builds the page with `textContent` / `createElement` only (no `innerHTML`, `eval`, inline scripts or
   inline handlers); a test scans the sources for these. The Content-Security-Policy is `script-src 'self'` (plus Paddle's
   script host only when card payments are on).

@@ -471,6 +471,12 @@ async function onDocumentUploaded({ tenantId, shipmentId, documentId, manual = f
     await db.updateDocumentExtraction(tenantId, documentId, { status: 'skipped', error: 'Document reading (VAULT AI) is switched off for this company. The file is kept.' });
     return;
   }
+  // One OCR provider per document: when B/Ls are read by Mindee (VAULT_BL_OCR_PROVIDER=mindee), a B/L is not also
+  // sent to Gemini here. It is read on request with "Read B/L" (POST /api/vault/parse-bl).
+  if (document.type === 'bill_of_lading' && require('../integrations/ocr').chosenId() === 'mindee') {
+    await db.updateDocumentExtraction(tenantId, documentId, { status: 'skipped', error: 'B/Ls are read by the OCR service chosen for B/Ls (Mindee) with "Read B/L", not by Gemini as well.' });
+    return;
+  }
   if (!manual && !(await automationOn(tenantId, 'readDocuments'))) {
     await db.updateDocumentExtraction(tenantId, documentId, { status: 'skipped', error: 'Reading documents automatically is switched off in the AI Command Center.' });
     return;

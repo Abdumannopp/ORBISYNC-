@@ -50,6 +50,10 @@ service.
 | **GPS positions (TRACE)** | Receives positions from a GPS provider and matches them to loads by truck plate | Partial | The receiving address, token, plate matching and rate limits, with simulated posts | Veyra accepts **its own JSON format** only. The provider (or Zapier / Make) must be able to post it. No provider-specific adapter exists. | Not yet | agents, map-market, tracking |
 | **Card payments** (Paddle) | Plans, checkout, invoices, plan changes, portal | Test mode | Signed webhooks, ordering, tampering, plan switching and the portal, with a fake Paddle API | Start in Paddle's **sandbox**; Paddle must approve your website before live use. | Not yet | paddle, signup |
 | **Document storage** (Cloudflare R2) | Keeps document files in an encrypted bucket | Test mode | Request signing against AWS's published example, and upload / download / delete against a fake bucket. AES-256-GCM encryption is tested directly. | Optional. The default is the database. See "Where document files are kept" in [DEPLOYMENT.md](../DEPLOYMENT.md). | Not yet | document-storage |
+| **Container tracking: DCSA Track & Trace** (standard event model, stage 3) | Receives a carrier's or platform's DCSA T&T events (shipment, transport, equipment, IoT/reefer) and maps them to one internal event | Test mode | Mapping, signature (HMAC, constant-time, rotation), unknown key, a `tenantId` in the body being ignored, duplicates, out-of-order events, multi-leg matching, retry and dead-letter, all with synthetic payloads | `TRACKING_DCSA_ENABLED=true`, then each company connects it (signing secret). Header `Notification-Signature: sha256=<hex>` **from our reading of DCSA T&T 2.2: the docs could not be fetched while this was built — check with your DCSA publisher.** | Not yet | tracking-providers |
+| **Container tracking: Terminal49** | Container milestones by webhook | Test mode | Same as above, with synthetic Terminal49 JSON:API notifications | `TRACKING_TERMINAL49_ENABLED=true`, company signing secret. Header `X-T49-Webhook-Signature` (hex HMAC-SHA256) and the payload shape are **not verified against Terminal49's docs** (unreachable while built): send one real test notification first. | Not yet | tracking-providers |
+| **Container tracking: ShipsGo** | Container movements by webhook | Test mode | Mapping and key-only authentication with a synthetic payload | `TRACKING_SHIPSGO_ENABLED=true`. ShipsGo webhook **signing could not be confirmed**, so it is accepted on the company's high-entropy webhook key only; the payload shape is **assumed**. Check with one real webhook before relying on it. | Not yet | tracking-providers |
+| **B/L OCR: Mindee** (`POST /api/vault/parse-bl`) | Reads a bill of lading into fields with confidence | Test mode | Consent off, one provider per document, field mapping, check digits, low confidence, with a fake Mindee | `VAULT_BL_OCR_PROVIDER=mindee`, `VAULT_MINDEE_ENABLED=true`, `MINDEE_API_KEY`. Needs each company's **external OCR consent** (separate from the Gemini consent). Endpoint and response fields are **not verified against Mindee's docs** (unreachable while built). | Not yet | bl-ocr |
 | **Border waiting times, market prices** | Used by the map, ROUTE and PULSE | Partial | Entry and use | Typed by hand. There is no free live source. | n/a | mail-api-traffic, map-market |
 
 ## In development
@@ -62,7 +66,7 @@ No integration is being built right now. Unfinished work, including trying every
 Veyra has **no live connection** to any of these. People type the data in, and the documents and screens are built around
 that:
 
-- ocean carriers and shipping lines (bookings, B/L, container tracking) and ports;
+- ocean carriers and shipping lines (bookings, B/L) and ports. Container tracking has adapters in **Test mode** (DCSA, Terminal49, ShipsGo; off by default, see above), not a live connection;
 - airlines and air-cargo systems (AWB tracking);
 - railways and rail operators;
 - couriers and last-mile providers;
@@ -111,3 +115,44 @@ One row per trial. Change an integration's status in the tables above only after
 3. If it did not pass, leave it in Test mode and write down what failed.
 4. Keep [README.md](../README.md), [USER_GUIDE.md](../USER_GUIDE.md) and [DEPLOYMENT.md](../DEPLOYMENT.md) consistent with this
    page: they point here instead of repeating statuses. When every service has passed, set roadmap item O-2 to Done.
+
+## Container tracking providers (stage 3): how it works
+
+- **One internal event.** DCSA Track & Trace is used as the event model (not as one vendor's webhook). Every provider's
+  payload is mapped into the same canonical event (`integrations/tracking/events.js`): `provider`, `providerEventId`,
+  `eventType` (SHIPMENT / TRANSPORT / EQUIPMENT / IOT), `eventClassifierCode` (ACT / EST / PLN / REQ), `eventCode`,
+  `shipmentId`, `legId`, `eventTime`, `receivedAt`, `location`, `latitude`, `longitude`, `transportCall`,
+  `equipmentReference`, `sourceReference`, `rawPayloadRef`. A time without a time zone, or an event with neither a
+  container nor a reference, is refused, never guessed.
+- **One adapter interface** (`integrations/tracking/index.js`): `verify()` and `parse()` per provider (`dcsa.js`,
+  `terminal49.js`, `shipsgo.js`). A provider payload is **never** written to a load as a status.
+- **Webhook** `POST /api/integrations/tracking/:provider/webhook?key=trk_...` (or header `X-Veyra-Webhook-Key`). The
+  company is found **only** from its webhook key (48 random hex characters; only its hash is stored); any `tenantId`
+  in the body is ignored. The signature is checked over the raw bytes in constant time; after a rotation the previous
+  secret is accepted for `TRACKING_SECRET_GRACE_HOURS`. Rate limits per key and per address. The route only checks,
+  stores the raw payload and queues a durable job (`tracking.webhook`); it answers 202.
+- **Idempotency**: an event is stored once per `(provider, providerEventId)`; the same event sent again changes nothing.
+- **What an event may change** (`lib/tracking-ingest.js`): an actual (ACT) event with a place adds a position to its leg
+  (source = the provider), an estimated arrival sets the ETA, an actual loading/departure moves a **Booked** leg to In
+  Transit through the normal leg rules (an earlier leg must be delivered first). **Delivered** only by one confirmed
+  mapping: a DCSA EQUIPMENT DISC (discharge), ACT, at exactly the ocean leg's port of discharge (UN/LOCODE in the leg
+  details). No Terminal49 or ShipsGo event delivers anything.
+- **Out of order**: an actual event older than the newest one already applied to that leg is stored as `stale` and
+  changes nothing. An event that matches no open load, or several, is stored as `unmatched`.
+- **Multi-leg**: the event goes to the leg whose container number or B/L / booking reference matches exactly; with
+  several legs of one load, to its ocean leg.
+- **Failures**: a database fault is retried by the job queue; a payload that cannot be mapped is `dead` at once. Both
+  are visible under Background jobs (`GET /api/jobs`) and can be retried by hand.
+- **Secrets**: provider API tokens and signing secrets are stored encrypted with `SECRETS_KEY` and never returned.
+- **Independence**: each provider has its own server flag and company connection; one failing or switched off does not
+  affect another, nor manual tracking.
+
+## B/L OCR (stage 3)
+
+`POST /api/vault/parse-bl` reads a B/L already on a load with **one** provider, chosen by `VAULT_BL_OCR_PROVIDER`
+(`gemini` default, or `mindee`). A document is never sent to both, and there is no silent fallback: when Mindee is
+chosen, the automatic Gemini reading of a newly uploaded B/L and "Analyse document" on a B/L are also off. Mindee
+needs the company's external-OCR consent (`PUT /api/settings/ocr-consent`), checked when asked and again when the job
+runs. The result is a review draft: each field with its value, confidence and provenance; below
+`VAULT_OCR_CONFIDENCE_THRESHOLD` (0.85) a field is marked and the draft is `needs_review`. Nothing is saved to a load
+and no load is created.

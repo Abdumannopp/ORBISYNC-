@@ -16,6 +16,7 @@ truth* below wins, and the other should only link to it.
 |---|---|
 | [README.md](../README.md#quick-start-development) | Run it on your own computer. |
 | [DEPLOYMENT.md](../DEPLOYMENT.md) | Hosting (Render, Railway, VPS), every setting, where documents are kept (database or R2), card payments, the go-live checklist, upgrade notes. |
+| [docs/FRONTEND.md](FRONTEND.md) | The screen: vanilla pages and the React pages (Shipments, AI Command Center), how they share the router, rollback, building. |
 | [docs/RECOVERY.md](RECOVERY.md) | The restore drill and the load test: how to prove a backup works and how many people the system carries. |
 
 ## 3. Using Veyra

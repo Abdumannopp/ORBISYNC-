@@ -190,3 +190,24 @@ Company administrators (`settings:write`) only.
 | `POST /api/settings/retention/run` | `{ confirm: true }` removes now what the settings allow, and is written to the activity log |
 
 Removed: positions, messages and files of loads that are Delivered or Cancelled, older than the days; "done" NEXUS tasks (dismissed ones stay so their warning does not come back); activity-log entries. Never removed: loads, money, status history, legs, trips. With `auto` on, the NEXUS sweep runs it once a day. Files in Cloudflare R2 are deleted too.
+
+## Container tracking providers (stage 3)
+
+Off until the server flag is on (`TRACKING_DCSA_ENABLED`, `TRACKING_TERMINAL49_ENABLED`, `TRACKING_SHIPSGO_ENABLED`). Rules: [INTEGRATIONS.md](INTEGRATIONS.md#container-tracking-providers-stage-3-how-it-works).
+
+| Call | Who | What |
+|---|---|---|
+| `GET /api/settings/tracking` | `settings:write` | Each provider: `serverEnabled`, `connected`, `enabled`, `hasApiToken`, `hasSigningSecret`, `signatureHeader`, `secretRotatedAt`, `webhookPath`. Never a secret or key. |
+| `PUT /api/settings/tracking/:provider` | `settings:write` | `{ apiToken?, signingSecret?, enabled? }` (secrets 16–500 characters; `null` removes). DCSA and Terminal49 need a signing secret. On creation (201) the answer carries `webhookKey` and `webhookUrl` **once**. |
+| `POST /api/settings/tracking/:provider/rotate` | `settings:write` | `{ what: "key" }` → a new key (the old one stops at once). `{ what: "secret", signingSecret }` → the previous secret is accepted for `TRACKING_SECRET_GRACE_HOURS`. |
+| `DELETE /api/settings/tracking/:provider` | `settings:write` | Disconnects (the key stops working). |
+| `POST /api/integrations/tracking/:provider/webhook` | the provider | Key in `?key=` or `X-Veyra-Webhook-Key`; signature header per provider. 202 = stored and queued; 401 = unknown key or wrong signature (same answer); 404 = provider unknown or switched off; 400 = not JSON. |
+| `GET /api/shipments/:id/tracking-events` | `shipments:read` | The load's provider events with `status` (`applied`, `recorded`, `stale`, `unmatched`) and a `note` saying what each did. |
+
+## B/L OCR (stage 3)
+
+| Call | Who | What |
+|---|---|---|
+| `POST /api/vault/parse-bl` | `shipments:document`, plan with AI, module Document reading | `{ shipmentId, documentId, force? }` for a document of type `bill_of_lading`. 202 = queued (`review.id`), 200 = the same document was already read (no second paid call). 403 `OCR_CONSENT_REQUIRED` (Mindee without the external-OCR consent), 403 `AI_CONSENT_REQUIRED` (Gemini), 503 `OCR_OFF`, 400 `NOT_A_BL`. |
+| `GET /api/ai/reviews/:id` | `shipments:read` | `kind: "bl_ocr"`; `result.fields.<name> = { value, confidence, provenance, needsReview }`, `result.reviewStatus` (`ready` / `needs_review`), `result.lowConfidence`, `result.legDraft` (B/L number, vessel, voyage, container, ports — to copy into an ocean leg by hand). Never confirmed onto a load. |
+| `GET /api/settings/ocr-consent` / `PUT` | read: `users:read`; change: `settings:write` | `{ consent }`: whether B/L files may go to the external OCR service (Mindee). Separate from the AI (Gemini) consent. |

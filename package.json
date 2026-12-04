@@ -14,7 +14,10 @@
     "migrate:postgres": "node scripts/sqlite-to-postgres.js",
     "documents:move": "node scripts/move-documents-to-storage.js",
     "restore:drill": "node scripts/restore-drill.js",
-    "load:test": "node scripts/load-check.js"
+    "load:test": "node scripts/load-check.js",
+    "build:frontend": "vite build --config frontend/vite.config.mts",
+    "dev:frontend": "vite build --watch --mode development --config frontend/vite.config.mts",
+    "typecheck": "tsc -p frontend/tsconfig.json && tsc -p frontend/tsconfig.node.json"
   },
   "keywords": [
     "logistics",
@@ -35,5 +38,15 @@
   },
   "engines": {
     "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1"
   }
 }

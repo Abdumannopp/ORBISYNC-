@@ -213,3 +213,113 @@ test('files that came with an email are encrypted while they wait, and land in R
   assert.deepEqual((await download(admin, id, docId)).bytes, bytes);
   useStorage('database');
 });
+
+/* ---------- P0-1: mandatory encryption in production, old files, key rotation ---------- */
+const { encryptDocuments } = require('../lib/document-encryption');
+const withEnv = async (patch, work) => {
+  const saved = Object.fromEntries(Object.keys(patch).map((name) => [name, process.env[name]]));
+  for (const [name, value] of Object.entries(patch)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  blobStore.resetForTests();
+  try { return await work(); } finally {
+    for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+    blobStore.resetForTests();
+  }
+};
+
+test('production: the server refuses to start without a key, with a wrong-length key, and never stores a file unencrypted', async () => {
+  await withEnv({ NODE_ENV: 'production', DOCUMENT_ENCRYPTION_KEY: '' }, () => {
+    assert.throws(() => blobStore.checkConfig(), /DOCUMENT_ENCRYPTION_KEY is required in production/);
+    assert.throws(() => blobStore.seal(Buffer.from('x')), /refusing to store a document unencrypted/);
+  });
+  await withEnv({ NODE_ENV: 'production', DOCUMENT_ENCRYPTION_KEY: 'too-short' }, () => assert.throws(() => blobStore.checkConfig(), /32 bytes/));
+  await withEnv({ NODE_ENV: 'production', DOCUMENT_ENCRYPTION_KEY: KEY }, () => assert.equal(blobStore.checkConfig().encrypted, true));
+  await withEnv({ NODE_ENV: 'development', DOCUMENT_ENCRYPTION_KEY: '' }, () => assert.equal(blobStore.checkConfig().encrypted, false));
+});
+
+test('wrong or missing key: the download fails clearly and the stored file is not changed', async () => {
+  useStorage('database', KEY);
+  const id = await newLoad();
+  const doc = (await (await upload(admin, id, pdf('wrong-key'))).json()).document;
+  const before = Buffer.from((await rawRow(doc.id)).content);
+  useStorage('database', crypto.randomBytes(32).toString('base64'));
+  assert.equal((await download(admin, id, doc.id)).status >= 400, true);
+  useStorage('database', '');
+  assert.equal((await download(admin, id, doc.id)).status >= 400, true);
+  assert.deepEqual(Buffer.from((await rawRow(doc.id)).content), before);
+  assert.throws(() => blobStore.open(before, crypto.randomBytes(32), []), (error) => error.code === 'KEY_WRONG');
+  assert.throws(() => blobStore.open(before, null, []), (error) => error.code === 'KEY_MISSING');
+  useStorage('database', KEY);
+  assert.deepEqual((await download(admin, id, doc.id)).bytes, pdf('wrong-key'));
+});
+
+test('another company cannot download an encrypted document', async () => {
+  useStorage('database', KEY);
+  const id = await newLoad();
+  const doc = (await (await upload(admin, id, pdf('tenant-a'))).json()).document;
+  assert.equal((await download(other, id, doc.id)).status >= 400, true);
+  assert.equal((await download(admin, id, doc.id)).status, 200);
+});
+
+test('migration: dry run changes nothing; apply needs a backup; old plain files (database and R2) are encrypted and verified', async () => {
+  // Old files saved while no key existed: one in the database, one in R2.
+  useStorage('database', '');
+  const dbLoad = await newLoad();
+  const plainDb = pdf('old-db');
+  const oldDb = (await (await upload(admin, dbLoad, plainDb)).json()).document;
+  useStorage('r2', '');
+  const r2Load = await newLoad();
+  const plainR2 = pdf('old-r2');
+  const oldR2 = (await (await upload(admin, r2Load, plainR2)).json()).document;
+  assert.equal(blobStore.isSealed(Buffer.from((await rawRow(oldDb.id)).content)), false);
+
+  useStorage('r2', KEY);
+  const sql = database.sql;
+  const dry = await runAsSystem(() => encryptDocuments({ sql }));
+  assert.equal(dry.mode, 'dry-run');
+  assert.ok(dry.counts.toEncrypt >= 2);
+  assert.equal(blobStore.isSealed(Buffer.from((await rawRow(oldDb.id)).content)), false, 'dry run changed nothing');
+  await assert.rejects(runAsSystem(() => encryptDocuments({ sql, apply: true })), /backup/);
+  await assert.rejects(runAsSystem(() => encryptDocuments({ sql, apply: true, backupFile: path.join(dir, 'missing.bak') })), /backup/);
+
+  const backup = path.join(dir, 'backup.bak');
+  fs.writeFileSync(backup, 'backup');
+  const done = await runAsSystem(() => encryptDocuments({ sql, apply: true, backupFile: backup }));
+  assert.equal(done.ok, true, JSON.stringify(done.items));
+  assert.ok(done.counts.encrypted >= 2);
+  assert.equal(blobStore.isSealed(Buffer.from((await rawRow(oldDb.id)).content)), true);
+  const r2Row = await rawRow(oldR2.id);
+  assert.equal(blobStore.isSealed(objects.get(`/veyra-docs/${r2Row.storageKey}`)), true);
+  assert.deepEqual((await download(admin, dbLoad, oldDb.id)).bytes, plainDb);
+  assert.deepEqual((await download(admin, r2Load, oldR2.id)).bytes, plainR2);
+  const again = await runAsSystem(() => encryptDocuments({ sql }));
+  assert.equal(again.counts.toEncrypt, 0, 'running it again finds nothing left to do');
+});
+
+test('key rotation: files stay readable with the previous key set, are re-encrypted, and a lost key is reported, not hidden', async () => {
+  const oldKey = crypto.randomBytes(32).toString('base64');
+  const newKey = crypto.randomBytes(32).toString('base64');
+  useStorage('database', oldKey);
+  const id = await newLoad();
+  const doc = (await (await upload(admin, id, pdf('rotate-me'))).json()).document;
+  const before = Buffer.from((await rawRow(doc.id)).content);
+
+  // New key without the old one: downloads fail, the migration reports it and touches nothing.
+  useStorage('database', newKey);
+  assert.equal((await download(admin, id, doc.id)).status >= 400, true);
+  const backup = path.join(dir, 'backup2.bak');
+  fs.writeFileSync(backup, 'backup');
+  const lost = await runAsSystem(() => encryptDocuments({ sql: database.sql, apply: true, backupFile: backup }));
+  assert.equal(lost.ok, false);
+  assert.ok(lost.counts.unreadable >= 1);
+  assert.deepEqual(Buffer.from((await rawRow(doc.id)).content), before, 'a file that cannot be read is never overwritten');
+
+  // With the old key listed as previous: reads work, and the migration re-encrypts to the new key.
+  await withEnv({ DOCUMENT_ENCRYPTION_KEY: newKey, DOCUMENT_ENCRYPTION_KEY_PREVIOUS: oldKey, DOCUMENT_STORAGE: 'database' }, async () => {
+    assert.deepEqual((await download(admin, id, doc.id)).bytes, pdf('rotate-me'));
+    const rotated = await runAsSystem(() => encryptDocuments({ sql: database.sql, apply: true, backupFile: backup }));
+    assert.ok(rotated.counts.rotated >= 1);
+  });
+  useStorage('database', newKey);
+  assert.deepEqual((await download(admin, id, doc.id)).bytes, pdf('rotate-me'));
+  assert.equal(blobStore.classify(Buffer.from((await rawRow(doc.id)).content), blobStore.readKey(newKey), []), 'current');
+});

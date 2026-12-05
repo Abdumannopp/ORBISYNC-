@@ -215,6 +215,28 @@ the code fixed. Never put the details of an open Critical or High finding in a p
 Send security reports to the platform owner (the address in `LEGAL_EMAIL` on the server). Include what you did, what you
 expected and what happened. Do not test against other companies' real data.
 
+## Docker image (P0-2)
+
+- The image runs as the unprivileged `node` user, not root. App files are root-owned and read-only; only `/app/data` (SQLite file and
+  backups) is writable. A `HEALTHCHECK` calls `/api/health`.
+- `.dockerignore` keeps `.env*`, keys, databases, backups, `.git` and tests out of the image.
+- **Railway volumes:** a volume mounted at runtime is owned by root, so the `node` user cannot write to it (SQLite only; PostgreSQL is
+  unaffected). If you use SQLite on a volume, set the variable `RAILWAY_RUN_UID=0` or move to PostgreSQL. Check this on a test service first.
+## Mandatory document encryption (P0-1)
+
+- In production (`NODE_ENV` is anything but `development`) `DOCUMENT_ENCRYPTION_KEY` is **required**: 32 bytes, base64 or 64 hex
+  characters, kept only in the hosting secrets. If it is missing or has the wrong length the server does not start, and the code
+  refuses to store a document unencrypted. Every new document (database and R2) is AES-256-GCM encrypted.
+- A wrong key never returns garbage and never overwrites a file: the download fails with a clear error and the file stays as it is.
+- **Old unencrypted files:** `node scripts/encrypt-documents.js` is a dry run (changes nothing, writes a JSON report).
+  `node scripts/encrypt-documents.js --apply --backup-file <backup>` encrypts them; it refuses to run without an existing backup file,
+  verifies every file by reading it back, restores the original if a check fails, and exits with code 1 if any file failed or could not
+  be read. Take a database backup (and an R2 copy) first. Safe to run again.
+- **Key rotation:** set the new key as `DOCUMENT_ENCRYPTION_KEY` and the old one as `DOCUMENT_ENCRYPTION_KEY_PREVIOUS` (comma separated for
+  several). Files stay readable; run the script with `--apply` to re-encrypt them with the new key; remove the old key only when the report
+  shows nothing left to rotate.
+- **Lost key:** files that no key can open are listed as `unreadable` in the report and are never changed. Restore the key from your copy
+  or restore the backup; there is no way to recover them without the key. Keep an offline copy of the key.
 ## Outbound requests / SSRF (P0-3)
 
 - The only address a company can type in is its IMAP mail server. `lib/ssrf.js` refuses private, loopback, link-local, cloud-metadata

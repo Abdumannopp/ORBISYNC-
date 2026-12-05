@@ -52,7 +52,7 @@
   async function render() {
     const view = root();
     if (!view) return;
-    const tabs = [['stock', 'Stock'], ['move', 'Move stock'], ['products', 'Products'], ['warehouses', 'Warehouses'], ['history', 'History']];
+    const tabs = [['stock', 'Stock'], ['move', 'Move stock'], ['products', 'Products'], ['warehouses', 'Warehouses'], ['reservations', 'Reservations'], ['history', 'History']];
     const bar = h('div', { class: 'inv-tabs', role: 'tablist' }, tabs.map(([key, label]) => h('button', {
       type: 'button', role: 'tab', class: `btn small ${state.tab === key ? 'btn-primary' : 'btn-ghost'}`, 'aria-selected': state.tab === key ? 'true' : 'false',
       onclick: () => { state.tab = key; render(); }
@@ -61,7 +61,7 @@
     view.replaceChildren(bar, body);
     try {
       await loadBasics();
-      const screens = { stock: renderStock, move: renderMove, products: renderProducts, warehouses: renderWarehouses, history: renderHistory };
+      const screens = { stock: renderStock, move: renderMove, products: renderProducts, warehouses: renderWarehouses, reservations: renderReservations, history: renderHistory };
       await screens[state.tab](body);
     } catch (error) {
       body.replaceChildren(h('p', { class: 'shipment-form-message', text: error.message }), h('button', { class: 'btn btn-ghost small', type: 'button', onclick: render }, 'Try again'));
@@ -77,15 +77,15 @@
     const low = (await api('GET', '/api/inventory/low-stock')).products;
     const alerts = low.length
       ? h('div', { class: 'inv-alert', role: 'alert' }, [h('strong', { text: `Low stock: ${low.length} product${low.length === 1 ? '' : 's'}` }),
-        h('ul', {}, low.map((p) => h('li', { text: `${p.sku} · ${p.name}: ${p.onHand} ${p.unit} left (level ${p.lowStockThreshold})` })))])
+        h('ul', {}, low.map((p) => h('li', { text: `${p.sku} · ${p.name}: ${p.available} ${p.unit} free of ${p.onHand} (level ${p.lowStockThreshold})` })))])
       : null;
     const load = async () => {
       state.warehouseId = select.value ? Number(select.value) : null;
       csv.href = `/api/inventory/report?format=csv${state.warehouseId ? `&warehouseId=${state.warehouseId}` : ''}`;
       const rows = (await api('GET', `/api/inventory/report${state.warehouseId ? `?warehouseId=${state.warehouseId}` : ''}`)).rows;
       table.replaceChildren(rows.length ? h('table', { class: 'inv-table' }, [
-        h('thead', {}, h('tr', {}, ['Warehouse', 'Location', 'SKU', 'Product', 'Quantity'].map((t) => h('th', { text: t })))),
-        h('tbody', {}, rows.map((r) => h('tr', { class: r.quantity < 0 ? 'inv-negative' : '' }, [h('td', { text: r.warehouse }), h('td', { text: r.location }), h('td', { text: r.sku }), h('td', { text: r.name }), h('td', { class: 'num', text: `${r.quantity} ${r.unit}` })])))
+        h('thead', {}, h('tr', {}, ['Warehouse', 'Location', 'SKU', 'Product', 'On hand', 'Reserved', 'Available'].map((t) => h('th', { text: t })))),
+        h('tbody', {}, rows.map((r) => h('tr', { class: r.quantity < 0 ? 'inv-negative' : '' }, [h('td', { text: r.warehouse }), h('td', { text: r.location }), h('td', { text: r.sku }), h('td', { text: r.name }), h('td', { class: 'num', text: `${r.quantity} ${r.unit}` }), h('td', { class: 'num', text: String(r.reserved || 0) }), h('td', { class: `num${r.available < 0 ? ' inv-negative' : ''}`, text: String(r.available) })])))
       ]) : empty(state.warehouses.length ? 'No stock yet. Use “Move stock” to receive goods.' : 'Add a warehouse first (Warehouses tab).'));
     };
     select.addEventListener('change', () => load().catch((error) => table.replaceChildren(h('p', { class: 'shipment-form-message', text: error.message }))));
@@ -284,6 +284,59 @@
       parts.push(form);
     }
     body.replaceChildren(...parts);
+  }
+
+  /* ---------- reservations: stock set aside for an order or load ---------- */
+  async function renderReservations(body) {
+    const canWrite = can('inventory:write');
+    const status = h('select', { 'aria-label': 'Status' }, [['active', 'Active'], ['fulfilled', 'Shipped'], ['released', 'Released'], ['all', 'All']].map(([v, t]) => h('option', { value: v, text: t })));
+    const list = h('div', { class: 'inv-table-wrap' }, loading());
+    const msg = message();
+    const close = async (r, action) => {
+      const reason = action === 'release' ? window.prompt('Why is this reservation released? (optional)', '') : '';
+      if (reason === null) return;
+      try {
+        await api('POST', `/api/inventory/reservations/${r.id}/${action}`, { reason: reason || undefined });
+        notify(action === 'release' ? 'Reservation released.' : 'Shipped: stock taken out.', 'success');
+        await load();
+      } catch (error) { msg.textContent = error.message; }
+    };
+    const load = async () => {
+      const rows = (await api('GET', `/api/inventory/reservations?status=${status.value}`)).reservations;
+      list.replaceChildren(rows.length ? h('table', { class: 'inv-table' }, [
+        h('thead', {}, h('tr', {}, ['No.', 'Product', 'Where', 'Quantity', 'For', 'Status', 'Who', ''].map((t) => h('th', { text: t })))),
+        h('tbody', {}, rows.map((r) => h('tr', {}, [
+          h('td', { text: `RES-${r.id}` }), h('td', { text: `${r.sku} · ${r.productName}` }), h('td', { text: `${r.warehouse}/${r.location}` }),
+          h('td', { class: 'num', text: `${r.quantity} ${r.unit}` }), h('td', { text: [r.reference, r.shipment].filter(Boolean).join(' · ') || '—' }),
+          h('td', { text: r.status === 'fulfilled' ? 'Shipped' : r.status === 'released' ? 'Released' : 'Active' }), h('td', { text: r.status === 'active' ? (r.createdBy || '—') : (r.closedBy || '—') }),
+          h('td', {}, r.status === 'active' && canWrite ? [h('button', { class: 'btn btn-primary small', type: 'button', onclick: () => close(r, 'fulfil') }, 'Ship'), ' ', h('button', { class: 'btn btn-ghost small', type: 'button', onclick: () => close(r, 'release') }, 'Release')] : null)
+        ])))
+      ]) : empty('No reservations here.'));
+    };
+    status.addEventListener('change', () => load().catch((error) => { msg.textContent = error.message; }));
+    const parts = [h('div', { class: 'inv-row' }, [status]), msg, list];
+    if (canWrite && state.warehouses.length && state.products.length) {
+      const product = h('select', { name: 'productId', required: true, 'aria-label': 'Product' }, [h('option', { value: '', text: 'Choose a product' }), ...state.products.filter((p) => p.active).map((p) => h('option', { value: String(p.id), text: `${p.sku} · ${p.name} (free ${p.available})` }))]);
+      const place = locationSelect('locationId');
+      const qty = h('input', { name: 'quantity', type: 'number', min: '1', step: '1', required: true, inputmode: 'numeric' });
+      const reference = h('input', { name: 'reference', maxlength: '80', placeholder: 'Order or load number' });
+      const form = h('form', { class: 'inv-form' }, [
+        h('h3', { text: 'Reserve stock' }), field('Product', product), field('Warehouse', place.warehouse), field('Location', place.location), field('Quantity', qty), field('For (order / load)', reference),
+        h('button', { class: 'btn btn-primary', type: 'submit' }, 'Reserve')
+      ]);
+      let key = newKey();
+      form.addEventListener('input', () => { key = newKey(); });
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault(); msg.textContent = '';
+        try {
+          await api('POST', '/api/inventory/reservations', { productId: Number(product.value), locationId: Number(place.location.value), quantity: Number(qty.value), reference: reference.value.trim() || undefined }, { 'Idempotency-Key': key });
+          notify('Stock reserved.', 'success'); key = newKey(); form.reset(); await render();
+        } catch (error) { msg.textContent = error.message; }
+      });
+      parts.push(form);
+    }
+    body.replaceChildren(...parts);
+    await load();
   }
 
   /* ---------- history ---------- */

@@ -20,15 +20,7 @@ function setConnector(fn) {
   connector = fn || null;
 }
 
-const isPrivateAddress = (address) => {
-  const ip = String(address).toLowerCase().replace(/^::ffff:/, '');
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  return ip === '::1' || ip === '::' || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip);
-};
+const { isPrivateAddress } = require('../lib/ssrf');
 
 // The server must not be turned into a tool for probing its own network: private addresses are refused
 // unless the owner allows them (IMAP_ALLOW_PRIVATE=true, e.g. a mail server in the same private network).
@@ -43,10 +35,18 @@ async function resolveHost(host) {
   if (process.env.IMAP_ALLOW_PRIVATE !== 'true' && addresses.some(isPrivateAddress)) {
     throw new Error('That address is inside a private network and is not allowed.');
   }
+  // The checked address is the one connected to (no second DNS lookup, so no DNS rebinding).
   return addresses[0];
 }
 
+// Only mail ports: the mailbox setting must not become a port scanner. IMAP_ALLOWED_PORTS widens the list.
+const allowedPorts = () => new Set(['993', ...String(process.env.IMAP_ALLOWED_PORTS || '').split(',').map((p) => p.trim()).filter(Boolean)].map(Number));
+function checkPort(port) {
+  if (!allowedPorts().has(Number(port))) throw new Error('Only the secure IMAP port 993 is allowed.');
+}
+
 async function openSocket(config) {
+  checkPort(config.port);
   if (connector) return connector(config);
   const address = await resolveHost(config.host);
   return new Promise((resolve, reject) => {
@@ -234,4 +234,4 @@ async function fetchNew(config, state, { maxMessages = 20, maxBytes = 15 * 1024 
   }
 }
 
-module.exports = { checkAccess, fetchNew, setConnector, isPrivateAddress };
+module.exports = { checkPort, isPrivateAddress, resolveHost, checkAccess, fetchNew, setConnector };

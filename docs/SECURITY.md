@@ -214,3 +214,13 @@ the code fixed. Never put the details of an open Critical or High finding in a p
 
 Send security reports to the platform owner (the address in `LEGAL_EMAIL` on the server). Include what you did, what you
 expected and what happened. Do not test against other companies' real data.
+
+## Outbound requests / SSRF (P0-3)
+
+- The only address a company can type in is its IMAP mail server. `lib/ssrf.js` refuses private, loopback, link-local, cloud-metadata
+  (169.254.169.254), NAT64, 6to4, Teredo, multicast and reserved ranges in every spelling (for example `::ffff:7f00:1`). The host is
+  resolved once and the checked address is the one connected to, so DNS rebinding cannot swap it.
+- Only port 993 (IMAP over TLS) is allowed, so the setting cannot be used to scan ports. `IMAP_ALLOWED_PORTS` (comma separated) widens
+  it; `IMAP_ALLOW_PRIVATE=true` allows a mail server in a private network. Leave both unset unless you need them.
+- All other outbound calls (Gemini, Twilio, Paddle, Google/Microsoft mail, TomTom, Nominatim/OSRM, R2, Mindee) go to fixed hosts or
+  hosts set only in hosting variables, never from user input.

@@ -2882,6 +2882,7 @@ app.put('/api/settings/imap', authMiddleware, requirePermission('settings:write'
     return res.status(400).json({ success: false, message: 'Enter the mail server name, for example imap.gmail.com.' });
   }
   if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) return res.status(400).json({ success: false, message: 'The port must be a number (usually 993).' });
+  try { imap.checkPort(portNumber); } catch (error) { return res.status(400).json({ success: false, message: error.message }); }
   if (!userName || userName.length > 254 || folder.length > 100 || /[\r\n\0]/.test(userName + folder)) {
     return res.status(400).json({ success: false, message: 'Enter the mailbox user name (usually the full email address).' });
   }

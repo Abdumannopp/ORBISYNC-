@@ -194,6 +194,14 @@ test('PDF: a real PDF for people with invoice rights only; never for another com
   const bytes = Buffer.from(await res.arrayBuffer());
   assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
   assert.ok(bytes.length > 2000);
+  // The staff screen may show the PDF in its own page (same origin only); a plain download or any other page stays unframeable.
+  const framed = await call(operations, 'GET', `/api/invoices/${id}/pdf?inline=1`);
+  assert.equal(framed.headers.get('x-frame-options'), 'SAMEORIGIN');
+  assert.match(framed.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.match(framed.headers.get('content-disposition'), /^inline/);
+  const download = await call(operations, 'GET', `/api/invoices/${id}/pdf`);
+  assert.notEqual(download.headers.get('x-frame-options'), 'SAMEORIGIN');
+  assert.match(download.headers.get('content-disposition'), /^attachment/);
   assert.equal((await call(operator, 'POST', `/api/invoices/${id}/pdf`)).status, 403);
   assert.equal((await call(other, 'POST', `/api/invoices/${id}/pdf`)).status, 404);
   assert.equal((await call(null, 'POST', `/api/invoices/${id}/pdf`)).status, 401);

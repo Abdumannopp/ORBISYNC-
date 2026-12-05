@@ -54,3 +54,8 @@ npm run dev:frontend     # rebuilds public/app/ on every change; run npm run dev
 Move one page per change, the same way: a React page in `frontend/src/<page>/`, a name in `REACT_CONTAINERS` (views.js)
 and in the loader (`frontend/src/main.ts`), the server's `REACT_VIEW_NAMES`, a smoke test, and keep the vanilla function
 until the React page has run in production for a while.
+
+## Invoices (`#/invoices`, `public/invoices.js`, `public/invoices.css`)
+
+Side-menu link "Invoices" (shown to people with `invoices:read`). Screens: the list with status filters (all, draft, approved, sent, cancelled); "New invoice" (customer, currency, dates, lines with quantity, unit price, discount % and tax %, notes) and "Draft from a load"; one invoice (customer, lines, the totals the server stored, PDF preview in a frame, Open / Download PDF, Edit and Approve for a draft, Send for an approved one: by hand, SMS or WhatsApp, Cancel with a reason, and the history with the send history); "Template & numbering" (prefix, seller details, tax name and default rate, due days, bank details, footer; changed only by someone who can approve). The page never computes totals: it shows what the server saved. The staff PDF is shown in a same-origin frame (`X-Frame-Options: SAMEORIGIN` on `?inline=1` only). Browser test: `test/invoices-browser.test.js` (phone width, no CSP errors).
+

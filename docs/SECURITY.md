@@ -198,3 +198,11 @@ the code fixed. Never put the details of an open Critical or High finding in a p
 
 Send security reports to the platform owner (the address in `LEGAL_EMAIL` on the server). Include what you did, what you
 expected and what happened. Do not test against other companies' real data.
+
+## Docker image (P0-2)
+
+- The image runs as the unprivileged `node` user, not root. App files are root-owned and read-only; only `/app/data` (SQLite file and
+  backups) is writable. A `HEALTHCHECK` calls `/api/health`.
+- `.dockerignore` keeps `.env*`, keys, databases, backups, `.git` and tests out of the image.
+- **Railway volumes:** a volume mounted at runtime is owned by root, so the `node` user cannot write to it (SQLite only; PostgreSQL is
+  unaffected). If you use SQLite on a volume, set the variable `RAILWAY_RUN_UID=0` or move to PostgreSQL. Check this on a test service first.

@@ -226,7 +226,7 @@ test('send: manual, by SMS with a private link; a failed send is recorded and th
   const pdf = await call(null, 'GET', link);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers.get('content-type'), 'application/pdf');
-  assert.equal((await call(null, 'GET', `${link.slice(0, -1)}0`)).status, 404, 'a guessed link opens nothing');
+  assert.equal((await call(null, 'GET', `${link.slice(0, -1)}${link.endsWith('0') ? '1' : '0'}`)).status, 404, 'a guessed link opens nothing');
   // Stored only as a hash.
   const row = await runAsSystem(() => database.sql.get('SELECT share_token_hash FROM invoices WHERE id = ?', [id]));
   assert.ok(!sent[0].get('Body').includes(row.share_token_hash));

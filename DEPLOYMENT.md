@@ -110,7 +110,7 @@ Everything below is off until configured, and the app works without it.
 
 - **AI (FLOW, VAULT)**: Google Gemini only. Create a key at aistudio.google.com and set `GEMINI_API_KEY`. The model is `gemini-2.5-flash-lite` (set `GEMINI_MODEL` only to use another Gemini model; the server warns). Each company's administrator must switch on Team & settings → **AI data sharing** before anything is sent. Use is limited per company per day (`AI_DAILY_LIMIT_PER_TENANT`) and per person per hour (`AI_RATE_LIMIT_PER_HOUR`), counted in the database, and logged under Analytics → AI agents. Rules: [docs/AI.md](docs/AI.md).
 - **SMS / WhatsApp (RELAY)**: in a Twilio account get the Account SID, Auth Token and a sender number (and an approved WhatsApp sender for WhatsApp). Set `MESSAGING_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM` and/or `TWILIO_WHATSAPP_FROM`. Phone numbers on loads must be in international format (+998…).
-- **Each company uses its own Twilio account** (Dashboard -> Integrations -> Connect Twilio). The token is checked with Twilio, stored encrypted with `SECRETS_KEY` and never shown again. The server-wide Twilio settings above belong to the first company only, unless `MESSAGING_SHARED_ALL_TENANTS=true`. Set `SECRETS_KEY` once and keep it: if it (or `JWT_SECRET`, when `SECRETS_KEY` is empty) changes, saved Twilio settings can no longer be read and must be entered again.
+- **Each company uses its own Twilio account** (Dashboard -> Integrations -> Connect Twilio). The token is checked with Twilio, stored encrypted with `SECRETS_KEY` and never shown again. The server-wide Twilio settings above belong to the first company only, unless `MESSAGING_SHARED_ALL_TENANTS=true`. Set `SECRETS_KEY` once and keep it: if it changes or is lost, saved Twilio settings can no longer be read and must be entered again. In production `SECRETS_KEY` is required (see "Keys and secrets" below).
 - **Orders by email**: an administrator opens Integrations -> Email inbox -> Create address. The address is a web address that an email service posts incoming mail to: Postmark (inbound stream), Mailgun (route, "forward to URL"), SendGrid Inbound Parse or Zapier / Make (new email -> webhook POST). Attached files (PDF, JPG, PNG, WebP; up to `INBOX_MAX_ATTACHMENTS` per email, whole email up to `INBOX_MAX_MB`) are kept: if the email names a load (`SHP-12` or the load's reference) they go to that load's documents, otherwise they wait with the email. The address contains a secret, so treat it like a password (it can appear in your email provider's settings and logs; create a new one if it leaks). Set the allowed senders so strangers cannot use the address: other senders are stored as blocked and never reach the AI.
 - **Delivery reports (delivered / read / failed)**: Twilio reports back to `https://<your-domain>/api/integrations/twilio/status/...`. The app must know its public https address: Render and Railway provide it automatically; elsewhere set `PUBLIC_URL`. Each report must carry a valid Twilio signature and a per-message secret. "Read" exists only on WhatsApp.
 - **Order mailbox (IMAP)**: an administrator connects a mailbox under Integrations (TLS only, certificate checked, read-only `EXAMINE`/`BODY.PEEK`: nothing is marked read or changed; mail present at connection time is not imported). The password is stored encrypted with `SECRETS_KEY`. Polled every `IMAP_POLL_MINUTES` (default 5). Private-network mail servers are refused unless `IMAP_ALLOW_PRIVATE=true`.
@@ -234,7 +234,7 @@ Only correctly signed webhooks are accepted (5-minute window), each company is i
 
 Do these in order. A line you cannot tick is a reason to wait.
 
-1. **Secrets**: a long random `JWT_SECRET`, a separate `SECRETS_KEY` (keep it: saved Twilio and mailbox passwords depend on it),
+1. **Secrets**: a long random `JWT_SECRET` (32+ characters) and a separate `SECRETS_KEY` (32+ characters, never equal to `JWT_SECRET`; production refuses to start otherwise) (keep it: saved Twilio and mailbox passwords depend on it),
    a unique admin password of 12+ characters, the example admin email changed. Nothing secret in the repository.
 2. **Database**: PostgreSQL for production ([docs/DATABASE.md](docs/DATABASE.md)); provider backups switched on. If you start from
    SQLite with real data, the data copy has been done and checked.
@@ -329,3 +329,26 @@ Migration 0020 adds `paddle_events` (each Paddle webhook event is handled once).
 ### Document storage key
 
 Migration 0009 (see "Where document files are kept"). Reversible while no file is in R2.
+
+
+## Keys and secrets (security stage 6)
+
+**Rules the server enforces at start in production** (it prints `[startup] ...` without any key value and exits with status 1):
+`JWT_SECRET` is set and at least 32 characters; `SECRETS_KEY` is set, at least 32 characters, and different from `JWT_SECRET`.
+Generate each with `openssl rand -base64 48`. Outside production a missing key only falls back to a development value.
+
+**Sessions**: tokens are HS256 only, carry `exp`, issuer `veyra` and audience `veyra:session`; anything else is refused.
+Tokens issued before this change have no issuer/audience, so **everyone has to log in once more** after the update.
+
+**Cross-site writes**: a write (POST/PUT/PATCH/DELETE) that carries the session cookie is refused with 403 when its `Origin`
+is not this site (or `ALLOWED_ORIGIN`), or when there is no `Origin` and the browser says `Sec-Fetch-Site: cross-site|same-site`.
+Sibling subdomains are cross-site for this purpose. Tools such as curl (no cookie) are not affected.
+
+**Moving an existing install to a separate `SECRETS_KEY`** (no database schema change, so nothing to roll back in the schema):
+1. Take a database backup.
+2. Set a new `SECRETS_KEY` (32+ characters, different from `JWT_SECRET`) and, if `JWT_SECRET` is shorter than 32, a new `JWT_SECRET`
+   (this logs everyone out). Restart. Credentials saved under the old key stay readable: the server still tries the key derived from `JWT_SECRET`.
+3. Dry run: `npm run secrets:rotate` (shows how many records use the old key, changes nothing, prints no values).
+4. Apply: `npm run secrets:rotate -- --apply`. Each record is re-encrypted and read back before it is written. Run again: it must report 0 old.
+5. Only after that is it safe to change `JWT_SECRET` later.
+Rollback: restore the backup and the previous environment values.

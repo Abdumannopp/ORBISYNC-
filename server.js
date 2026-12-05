@@ -239,6 +239,18 @@ const HOST = process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
 // Where "Start free trial" and "Contact sales" on the pricing page send people.
 const SALES_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(process.env.SALES_EMAIL || '')) ? process.env.SALES_EMAIL : null;
 const JWT_SECRET = process.env.JWT_SECRET || (isProduction ? null : 'veyra-dev-secret');
+// Tokens name who issued them and what they are for, so a token made for one purpose (a mail-connection state) is never
+// accepted as another (a session). Only HS256 is accepted; every token has an expiry (exp).
+const JWT_ISSUER = 'veyra';
+const JWT_AUDIENCE_SESSION = 'veyra:session';
+const JWT_AUDIENCE_MAIL = 'veyra:mail-oauth';
+const SESSION_JWT = { algorithms: ['HS256'], issuer: JWT_ISSUER, audience: JWT_AUDIENCE_SESSION };
+// jsonwebtoken checks exp only when it is present; a session token without one would never expire, so require it.
+function verifySessionToken(token) {
+  const payload = jwt.verify(token, JWT_SECRET, SESSION_JWT);
+  if (typeof payload.exp !== 'number' || typeof payload.jti !== 'string') throw new jwt.JsonWebTokenError('session token without exp or jti');
+  return payload;
+}
 
 // Region settings: one product, configured per deployment (kg or lb, local currency).
 const WEIGHT_UNIT = ['kg', 'lb'].includes(String(process.env.WEIGHT_UNIT).toLowerCase()) ? String(process.env.WEIGHT_UNIT).toLowerCase() : 'kg';
@@ -315,13 +327,14 @@ const SESSION_COOKIE_OPTIONS = {
   maxAge: SESSION_DURATION_SECONDS * 1000
 };
 
-if (isProduction && !process.env.JWT_SECRET) {
-  console.error('JWT_SECRET is required in production. Set it in your environment or .env file.');
-  process.exit(1);
-}
-// A short secret can be guessed, and with it anyone could sign in as anyone. Warn loudly; do not stop a running business.
-if (isProduction && String(process.env.JWT_SECRET).length < 32) {
-  console.warn('WARNING: JWT_SECRET is shorter than 32 characters. Generate a long one: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+// Production refuses to start with weak or shared keys (lib/startup-checks.js). Nothing here prints a key.
+{
+  const problems = isProduction ? require('./lib/startup-checks').secretProblems(process.env) : [];
+  if (problems.length) {
+    for (const problem of problems) console.error(`[startup] ${problem}`);
+    console.error('[startup] The server did not start. Fix the settings above (DEPLOYMENT.md, "Keys and secrets").');
+    process.exit(1);
+  }
 }
 
 const parseMoney = (value) => parseMoneyUpTo(value, MAX_RATE);
@@ -379,6 +392,30 @@ app.use(cors({
   origin: isProduction ? process.env.ALLOWED_ORIGIN || false : true,
   credentials: true
 }));
+// Cross-site request check (defence in depth next to SameSite=Lax): a browser request that changes data, carries the
+// session cookie and names another site as its origin is refused. Webhooks, tools and same-origin pages are unaffected
+// (they send no session cookie, no Origin, or their own origin). ALLOWED_ORIGIN, if set, is a trusted extra origin.
+function crossSiteWrite(req) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return false;
+  if (!String(req.headers.cookie || '').includes(`${SESSION_COOKIE}=`)) return false;
+  const origin = req.headers.origin;
+  const trusted = process.env.ALLOWED_ORIGIN;
+  if (origin === 'null') return true;
+  if (origin) {
+    try {
+      // Another host (also a sibling subdomain, which is "same-site" for browsers but not our origin) needs to be trusted by name.
+      return new URL(origin).host !== req.headers.host && origin !== trusted;
+    } catch (_) {
+      return true;
+    }
+  }
+  // No Origin header: browsers that send Sec-Fetch-Site tell us; scripts and tools send neither and are allowed.
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  return site === 'cross-site' || site === 'same-site';
+}
+app.use((req, res, next) => (crossSiteWrite(req)
+  ? res.status(403).json({ success: false, message: 'Cross-site request refused.' })
+  : next()));
 // GPS providers send batches of positions, so their endpoint accepts larger bodies.
 const smallJson = express.json({ limit: '50kb' });
 const gpsJson = express.json({ limit: '1mb' });
@@ -416,10 +453,28 @@ function passwordTooLong(password) {
   return Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES;
 }
 
-function validateNewPassword(password) {
-  if (typeof password !== 'string' || password.length < 8 || passwordTooLong(password) || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    return `Password must be at least 8 characters (at most ${MAX_PASSWORD_BYTES} bytes) and include a letter and a number.`;
+// Applies only when a password is set or changed; logging in compares with bcrypt, so existing passwords keep working.
+const PASSWORD_MIN_LENGTH = 12;
+const COMMON_PASSWORD_PARTS = ['password', 'passw0rd', 'qwerty', '123456', 'abc123', 'letmein', 'welcome', 'admin', 'veyra', 'iloveyou', '111111', '000000'];
+// "abcdefghijk1", "123456789012": almost every character is the one before it plus or minus one.
+function mostlySequential(text) {
+  let steps = 0;
+  for (let i = 1; i < text.length; i += 1) if (Math.abs(text.charCodeAt(i) - text.charCodeAt(i - 1)) === 1) steps += 1;
+  return text.length > 0 && steps >= text.length - 3;
+}
+function validateNewPassword(password, email) {
+  const rule = `Password must be at least ${PASSWORD_MIN_LENGTH} characters (at most ${MAX_PASSWORD_BYTES} bytes) and include a letter and a number.`;
+  if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH || passwordTooLong(password) || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return rule;
   }
+  const lower = password.toLowerCase();
+  const stripped = lower.replace(/[^a-z0-9]/g, '');
+  if (COMMON_PASSWORD_PARTS.some((part) => stripped.startsWith(part) && stripped.replace(part, '').replace(/[0-9]/g, '').length < 4)
+    || /^(.)\1+$/.test(password) || new Set(password).size < 5 || mostlySequential(stripped)) {
+    return 'This password is too easy to guess. Use a longer phrase that is not a common password.';
+  }
+  const local = String(email || '').toLowerCase().split('@')[0].replace(/[^a-z0-9]/g, '');
+  if (local.length >= 4 && stripped.includes(local)) return 'The password must not contain your email address.';
   return null;
 }
 
@@ -724,7 +779,7 @@ function makeToken(user) {
       jti
     },
     JWT_SECRET,
-    { expiresIn: SESSION_DURATION_SECONDS }
+    { expiresIn: SESSION_DURATION_SECONDS, algorithm: 'HS256', issuer: JWT_ISSUER, audience: JWT_AUDIENCE_SESSION }
   );
   return { token, jti, expiresAt };
 }
@@ -756,7 +811,7 @@ async function authMiddleware(req, res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
+    const payload = verifySessionToken(token);
     if (!(await isAuthSessionActive(payload.jti))) {
       return res.status(401).json({
         success: false,
@@ -954,7 +1009,7 @@ app.post('/api/signup', registerLimiter, async (req, res) => {
     }
     const identityError = validateNameAndEmail(name, email);
     if (identityError) return res.status(400).json({ success: false, message: identityError });
-    const passwordError = validateNewPassword(password);
+    const passwordError = validateNewPassword(password, email);
     if (passwordError) return res.status(400).json({ success: false, message: passwordError });
     // Enterprise is arranged with sales, never by self sign-up.
     if (!paddle.PLAN_KEYS.includes(plan)) return res.status(400).json({ success: false, message: 'Choose Starter, Growth or Scale. For Enterprise, contact sales.' });
@@ -1026,7 +1081,7 @@ app.post('/api/register', registerLimiter, async (req, res) => {
     }
     const identityError = validateNameAndEmail(name, email);
     if (identityError) return res.status(400).json({ success: false, message: identityError });
-    const passwordError = validateNewPassword(password);
+    const passwordError = validateNewPassword(password, email);
     if (passwordError) return res.status(400).json({ success: false, message: passwordError });
     if (REGISTRATION_INVITE_CODE) {
       const provided = Buffer.from(String(inviteCode || ''));
@@ -1127,7 +1182,7 @@ app.post('/api/logout', async (req, res) => {
   const token = readSessionCookie(req);
   if (token) {
     try {
-      const payload = jwt.verify(token, JWT_SECRET);
+      const payload = verifySessionToken(token);
       await revokeAuthSession(payload.jti);
     } catch (error) {
       // Expired or malformed cookies are still cleared below.
@@ -1340,7 +1395,7 @@ app.post('/api/me/password', authMiddleware, passwordLimiter, async (req, res) =
   if (typeof currentPassword !== 'string' || !currentPassword || passwordTooLong(currentPassword)) {
     return res.status(400).json({ success: false, message: 'Enter your current password.' });
   }
-  const passwordError = validateNewPassword(newPassword);
+  const passwordError = validateNewPassword(newPassword, req.user.email);
   if (passwordError) return res.status(400).json({ success: false, message: passwordError });
   if (newPassword === currentPassword) return res.status(400).json({ success: false, message: 'The new password must be different from the current one.' });
   try {
@@ -2712,7 +2767,7 @@ app.get('/api/settings/mail-oauth/:provider/start', authMiddleware, requirePermi
   if (!mailapi.isProvider(provider) || !PUBLIC_URL || !mailapi.enabled(provider)) {
     return res.redirect('/?mailbox=error&reason=' + encodeURIComponent('This sign-in is not set up on the server yet.'));
   }
-  const state = jwt.sign({ k: 'mail-oauth', t: req.user.tenantId, u: req.user.id, p: provider }, JWT_SECRET, { expiresIn: '10m' });
+  const state = jwt.sign({ k: 'mail-oauth', t: req.user.tenantId, u: req.user.id, p: provider }, JWT_SECRET, { expiresIn: '10m', algorithm: 'HS256', issuer: JWT_ISSUER, audience: JWT_AUDIENCE_MAIL });
   return res.redirect(mailapi.authorizeUrl(provider, { redirectUri: mailRedirectUri(), state }));
 });
 
@@ -2720,7 +2775,7 @@ app.get('/api/integrations/mail-oauth/callback', authMiddleware, requirePermissi
   const fail = (reason) => res.redirect(`/?mailbox=error&reason=${encodeURIComponent(String(reason).slice(0, 200))}`);
   let claims;
   try {
-    claims = jwt.verify(String(req.query.state || ''), JWT_SECRET);
+    claims = jwt.verify(String(req.query.state || ''), JWT_SECRET, { algorithms: ['HS256'], issuer: JWT_ISSUER, audience: JWT_AUDIENCE_MAIL });
   } catch (_) {
     return fail('The sign-in took too long or is not valid. Start again.');
   }
@@ -3562,7 +3617,7 @@ app.post('/api/admin/users', authMiddleware, requirePermission('users:write'), a
   if (!ALLOWED_ROLES.includes(role)) {
     return res.status(400).json({ success: false, message: `Role must be one of: ${ALLOWED_ROLES.join(', ')}.` });
   }
-  const passwordError = validateNewPassword(password);
+  const passwordError = validateNewPassword(password, email);
   if (passwordError) return res.status(400).json({ success: false, message: passwordError });
   try {
     const normalizedEmail = email.trim().toLowerCase();
@@ -4934,7 +4989,7 @@ app.post('/api/platform/tenants', authMiddleware, requirePlatformAdmin, async (r
   }
   const identityError = validateNameAndEmail(adminName, adminEmail);
   if (identityError) return res.status(400).json({ success: false, message: identityError });
-  const passwordError = validateNewPassword(adminPassword);
+  const passwordError = validateNewPassword(adminPassword, adminEmail);
   if (passwordError) return res.status(400).json({ success: false, message: passwordError });
   try {
     const result = await createTenantWithAdmin({

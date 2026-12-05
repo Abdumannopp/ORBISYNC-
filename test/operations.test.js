@@ -58,39 +58,39 @@ after(async () => {
 /* ---------- passwords ---------- */
 
 test('own password: needs the current one, signs out other devices, keeps this one', async () => {
-  const created = await call(admin, 'POST', '/api/admin/users', { name: 'Pass Tester', email: 'pass@veyra.ai', password: 'first-pass-1', role: 'operator' });
+  const created = await call(admin, 'POST', '/api/admin/users', { name: 'Pass Tester', email: 'pass@veyra.ai', password: 'first-river-71', role: 'operator' });
   assert.equal(created.status, 201);
-  const deviceA = await login('pass@veyra.ai', 'first-pass-1');
-  const deviceB = await login('pass@veyra.ai', 'first-pass-1');
-  assert.equal((await call(null, 'POST', '/api/me/password', { currentPassword: 'first-pass-1', newPassword: 'second-pass-2' })).status, 401);
-  assert.equal((await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'wrong', newPassword: 'second-pass-2' })).status, 403);
-  assert.equal((await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'first-pass-1', newPassword: 'short' })).status, 400);
-  assert.equal((await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'first-pass-1', newPassword: 'first-pass-1' })).status, 400);
-  const changed = await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'first-pass-1', newPassword: 'second-pass-2' });
+  const deviceA = await login('pass@veyra.ai', 'first-river-71');
+  const deviceB = await login('pass@veyra.ai', 'first-river-71');
+  assert.equal((await call(null, 'POST', '/api/me/password', { currentPassword: 'first-river-71', newPassword: 'second-river-72' })).status, 401);
+  assert.equal((await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'wrong', newPassword: 'second-river-72' })).status, 403);
+  assert.equal((await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'first-river-71', newPassword: 'short' })).status, 400);
+  assert.equal((await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'first-river-71', newPassword: 'first-river-71' })).status, 400);
+  const changed = await call(deviceA, 'POST', '/api/me/password', { currentPassword: 'first-river-71', newPassword: 'second-river-72' });
   assert.equal(changed.status, 200);
   const fresh = changed.headers.get('set-cookie').split(';')[0];
   assert.equal((await call(fresh, 'GET', '/api/me')).status, 200, 'this device stays signed in');
   assert.equal((await call(deviceA, 'GET', '/api/me')).status, 401, 'the old session of this device is gone');
   assert.equal((await call(deviceB, 'GET', '/api/me')).status, 401, 'the other device is signed out');
-  assert.equal((await loginRes('pass@veyra.ai', 'first-pass-1')).status, 401);
-  assert.equal((await loginRes('pass@veyra.ai', 'second-pass-2')).status, 200);
+  assert.equal((await loginRes('pass@veyra.ai', 'first-river-71')).status, 401);
+  assert.equal((await loginRes('pass@veyra.ai', 'second-river-72')).status, 200);
 });
 
 test('admin reset: only an admin, only in their own company, the person is signed out', async () => {
   const users = (await json(admin, 'GET', '/api/admin/users')).users;
   const target = users.find((u) => u.email === 'pass@veyra.ai');
   const me = users.find((u) => u.email === 'admin@veyra.ai');
-  const session = await login('pass@veyra.ai', 'second-pass-2');
-  assert.equal((await call(ops, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'third-pass-3' })).status, 403);
-  assert.equal((await call(other, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'third-pass-3' })).status, 404, 'another company cannot reset it');
-  assert.equal((await call(admin, 'POST', `/api/admin/users/${me.id}/password`, { newPassword: 'third-pass-3' })).status, 400);
+  const session = await login('pass@veyra.ai', 'second-river-72');
+  assert.equal((await call(ops, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'third-river-73' })).status, 403);
+  assert.equal((await call(other, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'third-river-73' })).status, 404, 'another company cannot reset it');
+  assert.equal((await call(admin, 'POST', `/api/admin/users/${me.id}/password`, { newPassword: 'third-river-73' })).status, 400);
   assert.equal((await call(admin, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'weak' })).status, 400);
-  assert.equal((await call(admin, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'third-pass-3' })).status, 200);
+  assert.equal((await call(admin, 'POST', `/api/admin/users/${target.id}/password`, { newPassword: 'third-river-73' })).status, 200);
   assert.equal((await call(session, 'GET', '/api/me')).status, 401);
-  assert.equal((await loginRes('pass@veyra.ai', 'third-pass-3')).status, 200);
+  assert.equal((await loginRes('pass@veyra.ai', 'third-river-73')).status, 200);
   const log = (await json(admin, 'GET', '/api/audit')).entries;
   assert.ok(log.some((e) => e.action === 'password.reset' && e.detail === 'pass@veyra.ai' && e.actor));
-  assert.ok(!JSON.stringify(log).includes('third-pass-3'), 'no password in the log');
+  assert.ok(!JSON.stringify(log).includes('third-river-73'), 'no password in the log');
   assert.equal((await call(ops, 'GET', '/api/audit')).status, 403);
   assert.ok(!(await json(other, 'GET', '/api/audit')).entries.some((e) => /pass@veyra\.ai/.test(e.detail || '')), 'each company sees only its own log');
 });

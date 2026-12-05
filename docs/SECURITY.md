@@ -37,7 +37,7 @@ open Critical or High finding. Tests written by the people who built the system 
   500. Identifier formats (container, AWB, wagon, UN number, HS code) are checked before saving.
 - **Errors**: a global handler returns generic messages; details are logged on the server only.
 - **Bookings and status changes** run in a single database transaction, so two operators cannot book the same carrier or load.
-- **Secrets at rest**: a company's Twilio token and mailbox password are stored AES-256-GCM encrypted with `SECRETS_KEY`
+- **Secrets at rest**: a company's Twilio token and mailbox password are stored AES-256-GCM encrypted with `SECRETS_KEY` (required in production, 32+ characters, never equal to `JWT_SECRET`; `npm run secrets:rotate` moves old records)
   and never returned. Document files can be encrypted the same way with `DOCUMENT_ENCRYPTION_KEY`.
 - **Uploaded files**: the type is checked from the first bytes, size is capped, files are kept per company, and downloads are
   always an attachment. Files from blocked email senders are never stored.
@@ -59,6 +59,25 @@ open Critical or High finding. Tests written by the people who built the system 
   an administrator sets it and confirms.
 - **Production start**: `NODE_ENV=production`, `JWT_SECRET` and (first start only) `INITIAL_ADMIN_NAME/EMAIL/PASSWORD`
   (12+ characters) are required; the server refuses to start without them. The document-storage settings are checked at start-up too.
+
+### 1d. Cross-site writes and token algorithm (hardening stage)
+
+- A write (POST/PUT/PATCH/DELETE) that carries the session cookie is refused with 403 unless its `Origin` host equals this
+  site's `Host` or `ALLOWED_ORIGIN`. `Origin: null`, another host and a sibling subdomain are refused. With no `Origin`, it is
+  refused only when `Sec-Fetch-Site` is `cross-site` or `same-site`. Requests with no session cookie (login, webhooks, curl) are
+  unaffected. Tested in `test/csrf-jwt.test.js`.
+- Session tokens: HS256 only, `exp`, `jti` required, issuer `veyra`, audience `veyra:session`. Mail-connection state tokens use
+  audience `veyra:mail-oauth`, so one cannot be used as the other. `alg:none`, HS512, wrong issuer/audience, no `exp` and an
+  expired token are refused. Tested. Old tokens without issuer/audience stop working (one new login).
+- Start-up (production): `JWT_SECRET` and `SECRETS_KEY` must exist, be 32+ characters and differ (`lib/startup-checks.js`).
+  `SECRETS_KEY` no longer falls back to `JWT_SECRET`; old records stay readable until `npm run secrets:rotate -- --apply`.
+
+### 1e. Password rule for new passwords (stage 6)
+
+- Applies when a password is set: public sign-up, company creation, adding a team member, an admin reset, changing your own.
+  At least 12 characters (at most 72 bytes), a letter and a number; common passwords ("Password1234", "qwerty…"), keyboard or
+  alphabet runs, repeated characters and the user's own email are refused. The password is never echoed back.
+- Existing passwords are not forced to change: login only compares with the stored bcrypt hash. Tested in `test/password-policy.test.js`.
 
 ### 1a. Row level security fails closed (PostgreSQL)
 

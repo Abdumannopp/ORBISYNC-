@@ -17,7 +17,8 @@
     "load:test": "node scripts/load-check.js",
     "build:frontend": "vite build --config frontend/vite.config.mts",
     "dev:frontend": "vite build --watch --mode development --config frontend/vite.config.mts",
-    "typecheck": "tsc -p frontend/tsconfig.json && tsc -p frontend/tsconfig.node.json"
+    "typecheck": "tsc -p frontend/tsconfig.json && tsc -p frontend/tsconfig.node.json",
+    "secrets:rotate": "node scripts/rotate-secrets.js"
   },
   "keywords": [
     "logistics",

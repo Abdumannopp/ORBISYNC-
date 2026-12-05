@@ -91,7 +91,7 @@ test('shipment input length is enforced and old shipments stay reachable', async
 test('registration does not reveal whether an email exists', async () => {
   const res = await fetch(`${base}/api/register`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'X', email: 'admin@veyra.ai', password: 'longenough1' })
+    body: JSON.stringify({ name: 'X', email: 'admin@veyra.ai', password: 'longenough-river12' })
   });
   assert.equal(res.status, 409);
   assert.ok(!/already exists/i.test((await res.json()).message));

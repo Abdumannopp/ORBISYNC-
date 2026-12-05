@@ -239,6 +239,18 @@ const HOST = process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
 // Where "Start free trial" and "Contact sales" on the pricing page send people.
 const SALES_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(process.env.SALES_EMAIL || '')) ? process.env.SALES_EMAIL : null;
 const JWT_SECRET = process.env.JWT_SECRET || (isProduction ? null : 'veyra-dev-secret');
+// Tokens name who issued them and what they are for, so a token made for one purpose (a mail-connection state) is never
+// accepted as another (a session). Only HS256 is accepted; every token has an expiry (exp).
+const JWT_ISSUER = 'veyra';
+const JWT_AUDIENCE_SESSION = 'veyra:session';
+const JWT_AUDIENCE_MAIL = 'veyra:mail-oauth';
+const SESSION_JWT = { algorithms: ['HS256'], issuer: JWT_ISSUER, audience: JWT_AUDIENCE_SESSION };
+// jsonwebtoken checks exp only when it is present; a session token without one would never expire, so require it.
+function verifySessionToken(token) {
+  const payload = jwt.verify(token, JWT_SECRET, SESSION_JWT);
+  if (typeof payload.exp !== 'number' || typeof payload.jti !== 'string') throw new jwt.JsonWebTokenError('session token without exp or jti');
+  return payload;
+}
 
 // Region settings: one product, configured per deployment (kg or lb, local currency).
 const WEIGHT_UNIT = ['kg', 'lb'].includes(String(process.env.WEIGHT_UNIT).toLowerCase()) ? String(process.env.WEIGHT_UNIT).toLowerCase() : 'kg';
@@ -315,13 +327,14 @@ const SESSION_COOKIE_OPTIONS = {
   maxAge: SESSION_DURATION_SECONDS * 1000
 };
 
-if (isProduction && !process.env.JWT_SECRET) {
-  console.error('JWT_SECRET is required in production. Set it in your environment or .env file.');
-  process.exit(1);
-}
-// A short secret can be guessed, and with it anyone could sign in as anyone. Warn loudly; do not stop a running business.
-if (isProduction && String(process.env.JWT_SECRET).length < 32) {
-  console.warn('WARNING: JWT_SECRET is shorter than 32 characters. Generate a long one: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+// Production refuses to start with weak or shared keys (lib/startup-checks.js). Nothing here prints a key.
+{
+  const problems = isProduction ? require('./lib/startup-checks').secretProblems(process.env) : [];
+  if (problems.length) {
+    for (const problem of problems) console.error(`[startup] ${problem}`);
+    console.error('[startup] The server did not start. Fix the settings above (DEPLOYMENT.md, "Keys and secrets").');
+    process.exit(1);
+  }
 }
 
 const parseMoney = (value) => parseMoneyUpTo(value, MAX_RATE);
@@ -385,16 +398,20 @@ app.use(cors({
 function crossSiteWrite(req) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return false;
   if (!String(req.headers.cookie || '').includes(`${SESSION_COOKIE}=`)) return false;
-  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-  if (site === 'cross-site') return !process.env.ALLOWED_ORIGIN;
   const origin = req.headers.origin;
-  if (!origin || origin === 'null') return origin === 'null';
-  try {
-    const host = new URL(origin).host;
-    return host !== req.headers.host && origin !== process.env.ALLOWED_ORIGIN;
-  } catch (_) {
-    return true;
+  const trusted = process.env.ALLOWED_ORIGIN;
+  if (origin === 'null') return true;
+  if (origin) {
+    try {
+      // Another host (also a sibling subdomain, which is "same-site" for browsers but not our origin) needs to be trusted by name.
+      return new URL(origin).host !== req.headers.host && origin !== trusted;
+    } catch (_) {
+      return true;
+    }
   }
+  // No Origin header: browsers that send Sec-Fetch-Site tell us; scripts and tools send neither and are allowed.
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  return site === 'cross-site' || site === 'same-site';
 }
 app.use((req, res, next) => (crossSiteWrite(req)
   ? res.status(403).json({ success: false, message: 'Cross-site request refused.' })
@@ -744,7 +761,7 @@ function makeToken(user) {
       jti
     },
     JWT_SECRET,
-    { expiresIn: SESSION_DURATION_SECONDS, algorithm: 'HS256' }
+    { expiresIn: SESSION_DURATION_SECONDS, algorithm: 'HS256', issuer: JWT_ISSUER, audience: JWT_AUDIENCE_SESSION }
   );
   return { token, jti, expiresAt };
 }
@@ -776,7 +793,7 @@ async function authMiddleware(req, res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    const payload = verifySessionToken(token);
     if (!(await isAuthSessionActive(payload.jti))) {
       return res.status(401).json({
         success: false,
@@ -1147,7 +1164,7 @@ app.post('/api/logout', async (req, res) => {
   const token = readSessionCookie(req);
   if (token) {
     try {
-      const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+      const payload = verifySessionToken(token);
       await revokeAuthSession(payload.jti);
     } catch (error) {
       // Expired or malformed cookies are still cleared below.
@@ -2732,7 +2749,7 @@ app.get('/api/settings/mail-oauth/:provider/start', authMiddleware, requirePermi
   if (!mailapi.isProvider(provider) || !PUBLIC_URL || !mailapi.enabled(provider)) {
     return res.redirect('/?mailbox=error&reason=' + encodeURIComponent('This sign-in is not set up on the server yet.'));
   }
-  const state = jwt.sign({ k: 'mail-oauth', t: req.user.tenantId, u: req.user.id, p: provider }, JWT_SECRET, { expiresIn: '10m' });
+  const state = jwt.sign({ k: 'mail-oauth', t: req.user.tenantId, u: req.user.id, p: provider }, JWT_SECRET, { expiresIn: '10m', algorithm: 'HS256', issuer: JWT_ISSUER, audience: JWT_AUDIENCE_MAIL });
   return res.redirect(mailapi.authorizeUrl(provider, { redirectUri: mailRedirectUri(), state }));
 });
 
@@ -2740,7 +2757,7 @@ app.get('/api/integrations/mail-oauth/callback', authMiddleware, requirePermissi
   const fail = (reason) => res.redirect(`/?mailbox=error&reason=${encodeURIComponent(String(reason).slice(0, 200))}`);
   let claims;
   try {
-    claims = jwt.verify(String(req.query.state || ''), JWT_SECRET, { algorithms: ['HS256'] });
+    claims = jwt.verify(String(req.query.state || ''), JWT_SECRET, { algorithms: ['HS256'], issuer: JWT_ISSUER, audience: JWT_AUDIENCE_MAIL });
   } catch (_) {
     return fail('The sign-in took too long or is not valid. Start again.');
   }

@@ -8,6 +8,7 @@ const { after, before, test } = require('node:test');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-prod-'));
 process.env.NODE_ENV = 'production';
 process.env.JWT_SECRET = 'test-only-secret-0123456789abcdef';
+process.env.SECRETS_KEY = 'test-only-secrets-key-9876543210fedcba';
 process.env.INITIAL_ADMIN_NAME = 'Owner';
 process.env.INITIAL_ADMIN_EMAIL = 'owner@example.com';
 process.env.INITIAL_ADMIN_PASSWORD = 'a-long-initial-password-1';

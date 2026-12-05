@@ -44,6 +44,7 @@ const EXEMPT = {
   'POST /api/integrations/inbox/:token': 'inbound email webhook, secret per company token',
   'POST /api/integrations/twilio/status/:token': 'Twilio callback, secret per message token',
   'POST /api/integrations/tracking/:provider/webhook': 'provider webhook, secret per company key',
+  'GET /i/:token': 'customer invoice link by secret token (only its sha256 is stored); tested in invoices.test.js',
   'GET /api/settings/mail-oauth/:provider/start': 'provider name, acts on the caller\'s own company only',
   'PUT /api/settings/tracking/:provider': 'provider name, acts on the caller\'s own company only',
   'POST /api/settings/tracking/:provider/rotate': 'provider name, acts on the caller\'s own company only',
@@ -74,14 +75,15 @@ function fill(route, source = ids) {
       'PATCH /api/shipments/:id/payment': 'dispatchedShipment', 'POST /api/shipments/:id/tracking': 'dispatchedShipment',
       'POST /api/admin/shipments/:id/dispatch': 'freshShipment',
       'POST /api/v2/stops/:id/fail': 'stop2', 'POST /api/v2/stops/:id/retry': 'stop2', 'DELETE /api/v2/stops/:id': 'stop3',
-      'POST /api/inbox/:id/dismiss': 'inbox2'
+      'POST /api/inbox/:id/dismiss': 'inbox2',
+      'POST /api/invoices/:id/approve': 'invoiceToApprove', 'POST /api/invoices/:id/cancel': 'invoiceToCancel', 'POST /api/invoices/:id/send': 'invoiceToSend'
     };
     const special = perRoute[route] && before !== 'attachments' ? perRoute[route] : before === 'legs' && rest.startsWith('stops') ? 'lastMileLeg' : before === 'legs' && rest.startsWith('warehouse') ? 'warehouseLeg' : null;
     const key = special || {
       shipments: 'shipment', scout: 'shipment', route: 'shipment', pulse: 'shipment', documents: 'document', legs: 'leg', trips: 'trip',
       stops: 'stop', quotes: 'quote', workflows: 'workflow', 'market-rates': 'marketRate', 'border-waits': 'borderWait', carriers: 'carrier',
       warehouses: 'warehouse', products: 'product', users: 'user', inbox: 'inbox', attachments: 'attachment', jobs: 'job', tasks: 'task',
-      reviews: 'review', sessions: 'session'
+      reviews: 'review', sessions: 'session', invoices: 'invoice'
     }[before];
     assert.ok(key && source[key] !== undefined, `${route}: no id of company A for "${part}" after "${before}" - add one to the sweep`);
     return encodeURIComponent(source[key]);
@@ -175,6 +177,12 @@ async function makeData(cookie, tenantId, tag) {
     own.task = (await database.sql.run("INSERT INTO nexus_tasks (tenant_id, kind, title, dedupe_key, shipment_id) VALUES (?, 'check_document', ?, ?, ?)", [tenantId, tag, `sweep-${tag}`, numeric])).id;
   });
   own.review = await plantReview(tenantId, own.shipment, tag);
+  const invoice = async () => (await created(await json(cookie, 'POST', '/api/invoices', { customer: { name: tag, phone: '+998 90 111 22 33' }, currency: 'USD', lines: [{ description: tag, quantity: '1', unitPrice: '100' }] }), 'invoice')).invoice.id;
+  own.invoice = await invoice();
+  own.invoiceToApprove = await invoice();
+  own.invoiceToCancel = await invoice();
+  own.invoiceToSend = await invoice();
+  await created(await json(cookie, 'POST', `/api/invoices/${own.invoiceToSend}/approve`, {}), 'invoice approve');
   return own;
 }
 
@@ -250,6 +258,9 @@ const BODIES = {
   'PATCH /api/inventory/warehouses/:id': () => ({ name: 'HACKED' }),
   'POST /api/inventory/warehouses/:id/locations': () => ({ code: 'A-01-01' }),
   'PATCH /api/inventory/products/:id': () => ({ name: 'HACKED' }),
+  'PUT /api/invoices/:id': () => ({ customer: { name: 'HACKED' }, currency: 'USD', lines: [{ description: 'HACKED', quantity: '2', unitPrice: '1' }] }),
+  'POST /api/invoices/:id/cancel': () => ({ reason: 'HACKED' }),
+  'POST /api/invoices/:id/send': () => ({ channel: 'manual', note: 'HACKED' }),
   'PATCH /api/admin/users/:id': () => ({ role: 'operations' }),
   'PATCH /api/admin/shipments/:id/status': () => ({ status: 'Cancelled' }),
   'POST /api/admin/shipments/:id/dispatch': (own) => ({ carrierId: Number(own.freeCarrier), rate: 1000 }),

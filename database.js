@@ -1500,6 +1500,102 @@ const MIGRATIONS = [
     down: async () => {
       for (const table of ['stock_movements', 'stock_levels', 'products', 'warehouse_locations', 'warehouses']) await run(`DROP TABLE IF EXISTS ${table}`);
     }
+  },
+  {
+    id: '0023_invoicing',
+    name: 'Invoices with lines, an append-only event history, per-company numbering and invoice settings',
+    transactional: false,
+    up: async (tx) => {
+      // Money is stored in whole minor units of the invoice currency (cents, tiyin; BIGINT), so totals are exact.
+      // Tax rates and discounts are basis points (1200 = 12.00 %); quantities are thousandths (1500 = 1.5).
+      // invoice_number is given at approval, unique per company, and never reused (a cancelled invoice keeps it).
+      await run(`CREATE TABLE IF NOT EXISTS invoices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        invoice_number TEXT,
+        status TEXT NOT NULL DEFAULT 'draft',
+        shipment_id INTEGER REFERENCES shipments(id),
+        customer_name TEXT NOT NULL,
+        customer_address TEXT,
+        customer_tax_id TEXT,
+        customer_phone TEXT,
+        currency TEXT NOT NULL,
+        subtotal BIGINT NOT NULL DEFAULT 0,
+        discount_total BIGINT NOT NULL DEFAULT 0,
+        tax_total BIGINT NOT NULL DEFAULT 0,
+        total BIGINT NOT NULL DEFAULT 0,
+        issued_at TEXT,
+        due_at TEXT,
+        notes TEXT,
+        cancel_reason TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        share_token_hash TEXT,
+        share_expires_at TEXT,
+        created_by INTEGER REFERENCES users(id),
+        approved_by INTEGER REFERENCES users(id),
+        approved_at TEXT,
+        sent_at TEXT,
+        cancelled_at TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_number ON invoices (tenant_id, invoice_number) WHERE invoice_number IS NOT NULL');
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_share ON invoices (share_token_hash) WHERE share_token_hash IS NOT NULL');
+      await run('CREATE INDEX IF NOT EXISTS idx_invoices_list ON invoices (tenant_id, status, id)');
+      await run(`CREATE TABLE IF NOT EXISTS invoice_lines (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+        position INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        quantity_milli BIGINT NOT NULL,
+        unit_price BIGINT NOT NULL,
+        discount_bp INTEGER NOT NULL DEFAULT 0,
+        tax_rate_bp INTEGER NOT NULL DEFAULT 0,
+        line_discount BIGINT NOT NULL,
+        line_net BIGINT NOT NULL,
+        line_tax BIGINT NOT NULL,
+        line_total BIGINT NOT NULL
+      )`);
+      await run('CREATE INDEX IF NOT EXISTS idx_invoice_lines_invoice ON invoice_lines (tenant_id, invoice_id, position)');
+      await run(`CREATE TABLE IF NOT EXISTS invoice_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+        actor_id INTEGER REFERENCES users(id),
+        event_type TEXT NOT NULL,
+        details TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE INDEX IF NOT EXISTS idx_invoice_events_invoice ON invoice_events (tenant_id, invoice_id, id)');
+      await run(`CREATE TABLE IF NOT EXISTS invoice_counters (
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        year INTEGER NOT NULL,
+        last_value INTEGER NOT NULL,
+        PRIMARY KEY (tenant_id, year)
+      )`);
+      await run(`CREATE TABLE IF NOT EXISTS invoice_settings (
+        tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id),
+        prefix TEXT NOT NULL DEFAULT 'INV',
+        seller_name TEXT,
+        seller_address TEXT,
+        seller_tax_id TEXT,
+        bank_details TEXT,
+        default_tax_rate_bp INTEGER NOT NULL DEFAULT 0,
+        tax_label TEXT NOT NULL DEFAULT 'Tax',
+        default_due_days INTEGER NOT NULL DEFAULT 14,
+        footer TEXT,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      if (isPostgres) {
+        for (const table of ['invoices', 'invoice_lines', 'invoice_events', 'invoice_counters', 'invoice_settings']) await protectTenantTable(tx, table);
+      }
+    },
+    down: async () => {
+      const used = await get('SELECT COUNT(*) AS n FROM invoices');
+      if (Number(used?.n) > 0) throw new Error('0023_invoicing cannot be reversed while invoices exist. Recovery: restore the database backup taken before the upgrade.');
+      for (const table of ['invoice_settings', 'invoice_counters', 'invoice_events', 'invoice_lines', 'invoices']) await run(`DROP TABLE IF EXISTS ${table}`);
+    }
   }
 ];
 

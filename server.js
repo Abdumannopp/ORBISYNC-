@@ -2398,6 +2398,8 @@ app.get('/api/shipments/:id/events', authMiddleware, requirePermission('shipment
     if (!shipmentId) {
       return res.status(400).json({ success: false, message: 'Valid shipment ID is required.' });
     }
+    // Another company's load answers "not found", like every other load route (not an empty list).
+    if (!(await getShipment(req.user.tenantId, shipmentId))) return res.status(404).json({ success: false, message: 'Shipment not found.' });
     return res.json({ success: true, events: await listShipmentEvents(req.user.tenantId, shipmentId) });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Shipment history unavailable.' });

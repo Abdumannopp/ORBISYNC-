@@ -93,7 +93,8 @@ test("a company never sees or changes another company's data", async () => {
 
   // Direct access by id behaves as if the record did not exist.
   assert.equal((await call(adminB, 'GET', `/api/shipments/${shipmentA}`)).status, 404);
-  assert.deepEqual((await (await call(adminB, 'GET', `/api/shipments/${shipmentA}/events`)).json()).events, []);
+  // Another company's load history answers "not found" (it used to be an empty list).
+  assert.equal((await call(adminB, 'GET', `/api/shipments/${shipmentA}/events`)).status, 404);
   assert.equal((await call(adminB, 'GET', `/api/shipments/${shipmentA}/tracking`)).status, 404);
   assert.equal((await call(adminB, 'GET', `/api/shipments/${shipmentA}/messages`)).status, 404);
   assert.equal((await call(adminB, 'PATCH', `/api/admin/shipments/${shipmentA}/status`, { status: 'Sourcing' })).status, 404);

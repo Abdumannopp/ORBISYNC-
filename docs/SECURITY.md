@@ -246,3 +246,16 @@ expected and what happened. Do not test against other companies' real data.
   it; `IMAP_ALLOW_PRIVATE=true` allows a mail server in a private network. Leave both unset unless you need them.
 - All other outbound calls (Gemini, Twilio, Paddle, Google/Microsoft mail, TomTom, Nominatim/OSRM, R2, Mindee) go to fixed hosts or
   hosts set only in hosting variables, never from user input.
+
+## Company isolation sweep (P0-4)
+
+- `test/tenant-route-sweep.test.js` builds the same records for two companies and tries **every** API route that takes an id
+  as company B with company A's ids (84 of the 95 routes with an id; the other 11 are exempt with a reason; 71 have a proven body). For each route it first proves the request really works on B's own record (2xx),
+  so a pass is not just a rejected body; then the same request with A's id must answer 400/403/404/409/415/422 and must not contain
+  A's data. Afterwards every row A owns, in every table with `tenant_id`, is compared byte for byte with the state before the sweep.
+- A new route with an id makes the test fail until it is added to the sweep or to `EXEMPT` with a reason (public token links,
+  provider webhooks, platform-owner routes). Routes that cannot show success without an outside service are listed in `UNPROVEN`
+  with a reason; they are still tried with A's ids.
+- Checked by breaking isolation on purpose (a carrier update and a quote read without the company filter): the test failed both times.
+- Runs on SQLite and on PostgreSQL (with row level security underneath).
+- Fix found by the sweep: `GET /api/shipments/:id/events` returned an empty list for another company's load; it now answers 404.

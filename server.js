@@ -112,6 +112,7 @@ const {
   createUser,
   listUsers,
   createAuthSession,
+  touchAuthSession,
   isAuthSessionActive,
   revokeAuthSession,
   getRateLimitStatus,
@@ -181,6 +182,7 @@ const sentinelAgent = require('./agents/sentinel');
 const studio = require('./agents/studio');
 const { isPostgres: databaseIsPostgres } = require('./database');
 const { runAsSystem, runAsTenant } = require('./lib/tenant-context');
+const mfaLib = require('./lib/mfa');
 const { addMoney } = require('./lib/money');
 const timeLib = require('./lib/time');
 const legsLib = require('./lib/legs');
@@ -244,11 +246,24 @@ const JWT_SECRET = process.env.JWT_SECRET || (isProduction ? null : 'veyra-dev-s
 const JWT_ISSUER = 'veyra';
 const JWT_AUDIENCE_SESSION = 'veyra:session';
 const JWT_AUDIENCE_MAIL = 'veyra:mail-oauth';
+const JWT_AUDIENCE_MFA = 'veyra:mfa-challenge';
 const SESSION_JWT = { algorithms: ['HS256'], issuer: JWT_ISSUER, audience: JWT_AUDIENCE_SESSION };
 // jsonwebtoken checks exp only when it is present; a session token without one would never expire, so require it.
 function verifySessionToken(token) {
   const payload = jwt.verify(token, JWT_SECRET, SESSION_JWT);
   if (typeof payload.exp !== 'number' || typeof payload.jti !== 'string') throw new jwt.JsonWebTokenError('session token without exp or jti');
+  return payload;
+}
+
+// Step one of a two-factor sign-in: the password was right, so the person gets a 5-minute pass that can only be used at
+// /api/login/mfa (its own audience, so it is not a session). It stops working if the password changes meanwhile.
+const passwordStamp = (hash) => crypto.createHash('sha256').update(String(hash)).digest('hex').slice(0, 16);
+function makeMfaChallenge(user) {
+  return jwt.sign({ id: user.id, email: user.email, ph: passwordStamp(user.password) }, JWT_SECRET, { expiresIn: 300, algorithm: 'HS256', issuer: JWT_ISSUER, audience: JWT_AUDIENCE_MFA });
+}
+function readMfaChallenge(token) {
+  const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'], issuer: JWT_ISSUER, audience: JWT_AUDIENCE_MFA });
+  if (typeof payload.exp !== 'number' || !Number.isInteger(payload.id) || typeof payload.email !== 'string') throw new jwt.JsonWebTokenError('bad challenge');
   return payload;
 }
 
@@ -795,11 +810,13 @@ function readSessionCookie(req) {
   }
 }
 
-async function issueSessionCookie(user, res) {
+async function issueSessionCookie(user, res, req = null, { mfa = false } = {}) {
   const session = makeToken(user);
-  await createAuthSession(session.jti, session.expiresAt, user.id);
+  await createAuthSession(session.jti, session.expiresAt, user.id, { ip: req ? getClientIp(req) : null, userAgent: req?.headers?.['user-agent'], mfa });
   res.cookie(SESSION_COOKIE, session.token, SESSION_COOKIE_OPTIONS);
 }
+
+const MFA_SETUP_PATHS = /^\/api\/(me|me\/password|me\/mfa(\/[a-z-]+)?)\/?$/;
 
 async function authMiddleware(req, res, next) {
   const token = readSessionCookie(req);
@@ -824,17 +841,26 @@ async function authMiddleware(req, res, next) {
     if (!user || user.disabledAt) {
       return res.status(401).json({ success: false, message: 'Session expired or revoked.' });
     }
+    const mfaEnabled = Boolean(user.mfaEnabledAt);
+    const mfaRequired = mfaLib.isRequired(user, isProduction);
     req.user = {
       id: user.id,
       email: user.email,
       name: user.name,
       role: user.role,
+      mfa: { enabled: mfaEnabled, required: mfaRequired, companyRequires: Number(user.requireMfa) === 1, setupRequired: mfaRequired && !mfaEnabled },
       jti: payload.jti,
       tenantId: user.tenantId,
       tenantName: user.tenantName,
       isPlatformAdmin: Boolean(user.isPlatformAdmin),
       region: regionFrom(user.tenantCurrency, user.tenantWeightUnit, user.tenantTimeZone, user.tenantLocale)
     };
+    // Someone who must use two-factor but has not set it up yet can reach only the setup screens (and cannot be locked
+    // out: setting it up is always possible).
+    if (req.user.mfa.setupRequired && !MFA_SETUP_PATHS.test(String(req.originalUrl || '').split('?')[0])) {
+      return res.status(403).json({ success: false, code: 'MFA_SETUP_REQUIRED', message: 'Set up two-factor authentication to continue.' });
+    }
+    touchAuthSession(payload.jti).catch(() => {});
     // Platform admins manage every company; everyone else only ever reaches their own company's rows.
     return req.user.isPlatformAdmin ? runAsSystem(next) : runAsTenant(req.user.tenantId, next);
   } catch (error) {
@@ -1026,7 +1052,7 @@ app.post('/api/signup', registerLimiter, async (req, res) => {
       termsVersion: legal.TERMS_VERSION
     });
     const user = await findUserByEmail(result.admin.email);
-    await issueSessionCookie(user, res);
+    await issueSessionCookie(user, res, req);
     recordAudit(result.tenant.id, { actorId: user.id, action: 'company.signup', detail: `${result.tenant.name}: ${plan} trial`, ip: getClientIp(req) }).catch(() => {});
     return res.status(201).json({ success: true, user: sanitizeUser(user), company: { name: result.tenant.name, plan }, cardPayment: paddle.enabled() });
   } catch (error) {
@@ -1118,7 +1144,7 @@ app.post('/api/register', registerLimiter, async (req, res) => {
       }
       throw error;
     }
-    await issueSessionCookie(user, res);
+    await issueSessionCookie(user, res, req);
 
     return res.status(201).json({
       success: true,
@@ -1164,7 +1190,11 @@ app.post('/api/login', loginLimiter, async (req, res) => {
     }
 
     await clearFailedLoginAttempt(req, normalizedEmail);
-    await issueSessionCookie(user, res);
+    // Two-factor on: no session yet. The right password earns a short pass for the second step.
+    if ((await mfaLib.status(user.id)).enabled) {
+      return res.status(401).json({ success: false, mfaRequired: true, code: 'MFA_REQUIRED', message: 'Enter the code from your authenticator app.', challenge: makeMfaChallenge(user) });
+    }
+    await issueSessionCookie(user, res, req);
     return res.json({
       success: true,
       user: sanitizeUser(user)
@@ -1175,6 +1205,51 @@ app.post('/api/login', loginLimiter, async (req, res) => {
       success: false,
       message: 'Login failed'
     });
+  }
+});
+
+const mfaLoginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: readPositiveInteger(process.env.MFA_LOGIN_RATE_LIMIT_MAX, 30),
+  keyGenerator: (req) => `mfa-login:${getClientIp(req)}`,
+  message: 'Too many attempts. Please try again in 15 minutes.'
+});
+
+// Step two of a two-factor sign-in: the pass from step one plus a code from the app (or a backup code).
+app.post('/api/login/mfa', mfaLoginLimiter, async (req, res) => {
+  try {
+    const { challenge, code } = req.body || {};
+    if (typeof challenge !== 'string' || typeof code !== 'string' || !code.trim() || code.length > 40 || challenge.length > 2000) {
+      return res.status(400).json({ success: false, message: 'A code is required.' });
+    }
+    let payload;
+    try { payload = readMfaChallenge(challenge); } catch (error) {
+      return res.status(401).json({ success: false, code: 'MFA_CHALLENGE_INVALID', message: 'Sign-in timed out. Enter your password again.' });
+    }
+    const user = await findUserByEmail(payload.email);
+    if (!user || user.disabled_at || user.id !== payload.id || passwordStamp(user.password) !== payload.ph) {
+      return res.status(401).json({ success: false, code: 'MFA_CHALLENGE_INVALID', message: 'Sign-in timed out. Enter your password again.' });
+    }
+    const audited = (action, detail = null) => recordAudit(user.tenant_id, { actorId: user.id, action, detail, ip: getClientIp(req) })
+      .catch((error) => console.error('[audit] failed:', error.message));
+    const lock = await mfaLib.lockStatus(user.id);
+    if (lock.locked) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(lock.retryAfterMs / 1000))));
+      return res.status(429).json({ success: false, code: 'MFA_LOCKED', message: 'Too many wrong codes. Try again in a few minutes.' });
+    }
+    const result = await mfaLib.verifyCode(user.id, code);
+    if (!result.ok) {
+      await mfaLib.recordFailure(user.id);
+      await audited('mfa.login_failed');
+      return res.status(401).json({ success: false, code: 'MFA_CODE_INVALID', message: 'That code is not correct.' });
+    }
+    await mfaLib.clearFailures(user.id);
+    await issueSessionCookie(user, res, req, { mfa: true });
+    await audited('mfa.login', result.method);
+    return res.json({ success: true, user: sanitizeUser(user), ...(result.method === 'backup' ? { backupCodesLeft: result.backupCodesLeft } : {}) });
+  } catch (error) {
+    console.error('[login mfa] failed:', error.message);
+    return res.status(500).json({ success: false, message: 'Login failed' });
   }
 });
 
@@ -1404,7 +1479,7 @@ app.post('/api/me/password', authMiddleware, passwordLimiter, async (req, res) =
       return res.status(403).json({ success: false, message: 'The current password is not correct.' });
     }
     await setUserPassword(req.user.tenantId, req.user.id, await bcrypt.hash(newPassword, BCRYPT_COST));
-    await issueSessionCookie({ id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role }, res);
+    await issueSessionCookie({ id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role }, res, req, { mfa: req.user.mfa.enabled });
     audit(req, 'password.changed', 'own password');
     return res.json({ success: true });
   } catch (error) {
@@ -3582,10 +3657,13 @@ app.get('/api/me', authMiddleware, async (req, res) => {
       permissions: ROLE_PERMISSIONS[req.user.role] || [],
       tenantId: req.user.tenantId,
       tenantName: req.user.tenantName,
-      isPlatformAdmin: req.user.isPlatformAdmin
+      isPlatformAdmin: req.user.isPlatformAdmin,
+      mfa: req.user.mfa
     }
   });
 });
+
+require('./lib/mfa-routes').register(app, { authMiddleware, requirePermission, passwordLimiter, audit, sendError, getClientIp, getUserPasswordHash });
 
 app.get('/api/admin/users', authMiddleware, requirePermission('users:read'), async (req, res) => {
   try {

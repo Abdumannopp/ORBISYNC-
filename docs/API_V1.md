@@ -20,6 +20,15 @@ order to delivery is in [USER_GUIDE.md](../USER_GUIDE.md).
 - `POST /api/admin/users` (admin) adds a team member; `PATCH /api/admin/users/:id` changes `role` and/or `active`. Changes sign the user out immediately.
 - `GET /api/shipments/search?page=&limit=&status=&q=&equipment=&sort=` returns one page (`items`, `total`, `pages`, `statusCounts`); `GET /api/alerts` returns the notification counts. Both are computed in SQL, so they stay correct at any volume.
 
+## Two-factor authentication and devices (M1)
+
+- `POST /api/login` with 2FA on answers `401 {mfaRequired:true, code:"MFA_REQUIRED", challenge}` and sets no cookie. `POST /api/login/mfa {challenge, code}` (6-digit code or backup code) then sets the session cookie. Errors: `MFA_CHALLENGE_INVALID` (401), `MFA_CODE_INVALID` (401), `MFA_LOCKED` (429, `Retry-After`). A used backup code adds `backupCodesLeft`.
+- `GET /api/me/mfa` status; `POST /api/me/mfa/setup {currentPassword}` returns `secret`, `otpauthUrl`, `qrSvg` (not trusted until confirmed); `POST /api/me/mfa/confirm {code}` returns the 10 `backupCodes` once; `POST /api/me/mfa/backup-codes` and `POST /api/me/mfa/disable` need `{currentPassword, code}` (disable is refused with `MFA_REQUIRED_BY_POLICY` when 2FA is required).
+- `GET /api/me/sessions`, `DELETE /api/me/sessions/:id`, `POST /api/me/sessions/revoke-others`: signed-in devices (own only).
+- Administrators (`users:write`): `POST /api/admin/users/:id/mfa/reset {currentPassword}` (not on yourself, same company; a platform owner only by a platform owner), `GET /api/admin/users/:id/sessions`, `POST /api/admin/users/:id/sessions/revoke`.
+- `GET/PUT /api/settings/security {requireMfa}` (`settings:write`): the company rule; switching on needs the administrator's own 2FA (`MFA_ADMIN_FIRST`, 409).
+- When a person must have 2FA and has not set it up, every other endpoint answers `403 MFA_SETUP_REQUIRED`; `/api/me`, `/api/me/password` and `/api/me/mfa/*` stay open. `GET /api/me` returns `user.mfa {enabled, required, companyRequires, setupRequired}`.
+
 ## AI agents and integrations
 
 | Agent | What it does | Needs |

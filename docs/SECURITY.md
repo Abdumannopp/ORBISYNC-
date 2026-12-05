@@ -79,6 +79,22 @@ open Critical or High finding. Tests written by the people who built the system 
   alphabet runs, repeated characters and the user's own email are refused. The password is never echoed back.
 - Existing passwords are not forced to change: login only compares with the stored bcrypt hash. Tested in `test/password-policy.test.js`.
 
+### 1f. Two-factor authentication (module M1)
+
+- **What it is:** a 6-digit code from an authenticator app (TOTP, RFC 6238: SHA-1, 30 seconds, one step of clock drift allowed), asked after the password. The key is encrypted with `SECRETS_KEY` (AES-256-GCM) and never shown again after setup. Each code works once (`last_used_step` is claimed atomically, so two requests cannot both use it).
+- **Backup codes:** 10 single-use codes (`XXXX-XXXXX-XXXXX`), shown once, stored only as bcrypt hashes. Making new ones invalidates the old ones. A used code is refused.
+- **Two-step sign-in:** a correct password with 2FA on returns `401 MFA_REQUIRED` and a 5-minute pass (JWT, audience `veyra:mfa-challenge`), no session cookie. The pass cannot be used as a session and a session cannot be used as a pass; it dies when the password changes. A wrong password never reveals whether 2FA is on.
+- **Lock:** 5 wrong codes in 15 minutes lock that person's code step (even for the right code) for the rest of the window, whatever address the guesser uses. Plus 30 attempts per 15 minutes per address.
+- **Risky actions need the password again** (and a code where it removes protection): set up, new backup codes, turn off, administrator reset. An administrator cannot reset their own 2FA through the API (a stolen session cannot remove it).
+- **Company rule** (`Security` window, administrators): "everyone must use 2FA". It can only be switched on by an administrator who already has it. Someone without 2FA is not locked out: every request except the setup screens answers `403 MFA_SETUP_REQUIRED` until they set it up. While the rule is on nobody can turn their own 2FA off.
+- **Platform owners** (`is_platform_admin`) must have 2FA when `NODE_ENV=production`; on the first production sign-in they can only set it up.
+- **No global bypass switch exists.** If the only administrator loses both phone and backup codes, a person with access to the server runs `npm run mfa:reset -- --email <person>` (dry run) and then `--apply --confirm <email>`; it signs the person out everywhere and writes `mfa.reset_cli` to the activity log. See [RECOVERY.md](RECOVERY.md).
+- **Signed-in devices:** every session stores its IP address, a readable device name ("Chrome on Windows") and last use. People can list and sign out their own devices; administrators can sign out a person everywhere. Expired session rows are purged after a day. Session cookies issued before this release keep working (they just do not appear in the list).
+- **Activity log:** `mfa.setup_started`, `mfa.enabled`, `mfa.disabled`, `mfa.login`, `mfa.login_failed`, `mfa.backup_codes_renewed`, `mfa.reset`, `mfa.reset_cli`, `security.require_mfa`. No key, code or hash is ever written.
+- **QR code:** drawn by the project's own encoder (`lib/qr.js`); the key is never sent to an outside QR service.
+- Tested in `test/mfa-totp.test.js` (RFC vectors, QR checked against an independent decoder), `test/mfa-flow.test.js` (on SQLite and PostgreSQL, including row level security), `test/mfa-production.test.js` and `test/mfa-browser.test.js`.
+- **Not covered yet:** hardware keys / passkeys, SMS codes, "remember this device for 30 days". A manual check with a real authenticator app on a phone is still needed before relying on it.
+
 ### 1a. Row level security fails closed (PostgreSQL)
 
 The mechanism is unchanged: after migrating, the app works as the login-less role `veyra_app` (`SET ROLE`), and every query

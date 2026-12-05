@@ -147,6 +147,8 @@ async function restoreSession() {
     const result = await response.json();
     const user = result.user;
     localStorage.setItem('veyraUser', JSON.stringify(user));
+    // A company (or the platform owner role) that requires two-factor: open the setup window until it is done.
+    if (user.mfa?.setupRequired) window.VeyraSecurity?.forceSetup();
     // Signed in: a missing plan counts as "no AI" (nothing is promised by mistake).
     window.VeyraAi.set(result.plan || { capabilities: [] });
     // The company's module flags: the menu, the routes and the load window follow them.
@@ -272,6 +274,27 @@ function bindAuthFlow() {
   const authInviteField = document.getElementById('authInviteField');
 
   let isRegister = false;
+  // Two-factor sign-in, step two: the short-lived pass from the server lives in this variable only (never in storage).
+  let mfaChallenge = null;
+  function showMfaStep(challenge) {
+    mfaChallenge = challenge;
+    const on = Boolean(challenge);
+    document.getElementById('authCodeField')?.classList.toggle('hidden', !on);
+    document.getElementById('authCodeBack')?.classList.toggle('hidden', !on);
+    for (const id of ['authEmail', 'authPassword']) {
+      const input = document.getElementById(id);
+      if (!input) continue;
+      input.closest('.auth-field')?.classList.toggle('hidden', on);
+      input.required = !on; // a hidden required field would stop the form from submitting
+    }
+    if (on) { const password = document.getElementById('authPassword'); if (password) password.value = ''; }
+    const submitButton = authForm?.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.textContent = on ? 'Verify' : (isRegister ? 'Create account' : 'Sign in');
+    const codeInput = document.getElementById('authCode');
+    if (codeInput) { codeInput.value = ''; codeInput.required = on; if (on) codeInput.focus(); }
+  }
+  authForm?.addEventListener('reset', () => { if (mfaChallenge) showMfaStep(null); });
+  document.getElementById('authCodeBack')?.addEventListener('click', () => showMfaStep(null));
 
   const openAuth = () => {
     if (authModal) authModal.classList.remove('hidden');
@@ -354,12 +377,16 @@ function bindAuthFlow() {
       const name = document.getElementById('authName')?.value.trim();
       const inviteCode = document.getElementById('authInviteCode')?.value.trim();
 
-      if (!email || !password) return;
-
-      const endpoint = isRegister ? '/api/register' : '/api/login';
-      const payload = isRegister
-        ? { name, email, password, ...(inviteCode ? { inviteCode } : {}) }
-        : { email, password };
+      // Second step of a two-factor sign-in: the pass from step one (kept in memory only) plus the code.
+      const code = document.getElementById('authCode')?.value.trim();
+      if (mfaChallenge && !code) return;
+      if (!mfaChallenge && (!email || !password)) return;
+      const endpoint = mfaChallenge ? '/api/login/mfa' : isRegister ? '/api/register' : '/api/login';
+      const payload = mfaChallenge
+        ? { challenge: mfaChallenge, code }
+        : isRegister
+          ? { name, email, password, ...(inviteCode ? { inviteCode } : {}) }
+          : { email, password };
 
       try {
         const response = await fetch(endpoint, {
@@ -369,9 +396,18 @@ function bindAuthFlow() {
         });
 
         const result = await response.json();
+        if (result.mfaRequired && result.challenge) {
+          showMfaStep(result.challenge);
+          return;
+        }
         if (!response.ok) {
+          if (result.code === 'MFA_CHALLENGE_INVALID') showMfaStep(null);
           throw new Error(result.message || 'Authentication failed');
         }
+        if (mfaChallenge && Number.isInteger(result.backupCodesLeft)) {
+          notify(result.backupCodesLeft <= 3 ? `You used a backup code. Only ${result.backupCodesLeft} left: make new ones under Security.` : `You used a backup code. ${result.backupCodesLeft} left.`, 'info');
+        }
+        showMfaStep(null);
 
         localStorage.setItem('veyraUser', JSON.stringify(result.user));
 
@@ -669,7 +705,11 @@ async function loadAdminConsole() {
             const resetButton = createTextElement('button', 'btn btn-ghost small', 'New password');
             resetButton.type = 'button';
             resetButton.addEventListener('click', () => openPasswordModal({ id: user.id, name: user.name }));
-            controls.append(roleSelect, accessButton, resetButton);
+            const securityButton = createTextElement('button', 'btn btn-ghost small', user.twoFactor ? '2FA on' : '2FA off');
+            securityButton.type = 'button';
+            securityButton.title = 'Two-factor status and signed-in devices';
+            securityButton.addEventListener('click', () => window.VeyraSecurity?.openFor({ id: user.id, name: user.name, email: user.email, twoFactor: Boolean(user.twoFactor) }));
+            controls.append(roleSelect, accessButton, resetButton, securityButton);
           } else {
             controls.append(createTextElement('span', `user-role ${safeRoleClass}`, role));
           }

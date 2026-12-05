@@ -76,6 +76,18 @@ One row per restore drill. Only a row with "Yes" under "Real hosted copy?" and "
 |---|---|---|---|---|---|---|---|
 | 2026-11-23 | Local test server (development environment) | No | 4 × 1 | n/a | 0% | n/a | `test/recovery.test.js` checks the script only; it is **not** a load test of a hosted copy, so O-4 stays open. |
 
+## 2a. Locked out of two-factor (module M1)
+
+| Situation | What to do |
+|---|---|
+| A team member lost the phone | Another administrator opens *Team → 2FA on → Reset* (needs the administrator's own password). The person signs in with the password and sets it up again. |
+| The person has backup codes | They can sign in with one (each works once) and then make new codes in *Security*. |
+| The only administrator lost the phone and all backup codes | On the server: `npm run mfa:reset -- --email <person>` shows what would happen; then `npm run mfa:reset -- --email <person> --apply --confirm <person>`. Nothing is printed except a result line; the action is written to the activity log as `mfa.reset_cli`. |
+| The platform owner is locked out in production | The same command. They can then only set 2FA up again. |
+| The migration must be rolled back | `npm run migrate` down to 0020 removes the 2FA tables. Everyone then signs in with the password alone. Restore from the backup taken before the deploy if the rollback is not enough. |
+
+There is deliberately no environment switch that turns 2FA off for everyone.
+
 ## 3. Not covered here
 
 - **An external security review** (penetration test) by an independent specialist: see [SECURITY.md](SECURITY.md), section 3. Veyra's own tests check the

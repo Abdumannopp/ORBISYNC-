@@ -60,17 +60,24 @@ test('new migrations apply in order; a failing one is rolled back and not record
 test('down reverses the newest migration; the baseline refuses with a recovery note', async () => {
   assert.deepEqual(await migrationRunner.down(extra, { steps: 1 }), ['0900_test_widgets']);
   assert.equal(await tableExists('test_widgets'), false);
-  // 0020 (Paddle events), 0019 (tracking events), 0018 (AI reviews), 0017 (module flags), 0016 (AI provider), 0015 (AI quota, ledger, consent), 0014 (retention), 0013 (customs), 0012 (last mile), 0011 (warehouse), 0010 (cold chain) and 0009 (document storage key) are reversed while they hold no data, then applied again.
+  // 0021 (two-factor authentication), 0020 (Paddle events), 0019 (tracking events), 0018 (AI reviews), 0017 (module flags), 0016 (AI provider), 0015 (AI quota, ledger, consent), 0014 (retention), 0013 (customs), 0012 (last mile), 0011 (warehouse), 0010 (cold chain) and 0009 (document storage key) are reversed while they hold no data, then applied again.
   const hasStorageKey = async () => (await query('all', 'PRAGMA table_info(documents)')).some((column) => column.name === 'storage_key');
-  assert.deepEqual(await migrationRunner.down(extra, { steps: 12 }), ['0020_paddle_events', '0019_tracking_events', '0018_ai_reviews', '0017_tenant_module_flags', '0016_ai_provider', '0015_ai_quota_ledger_consent', '0014_retention_settings', '0013_shipment_compliance', '0012_last_mile_stops', '0011_warehouse_stays', '0010_cold_chain', '0009_document_storage_key']);
+  assert.deepEqual(await migrationRunner.down(extra, { steps: 13 }), ['0021_two_factor_auth', '0020_paddle_events', '0019_tracking_events', '0018_ai_reviews', '0017_tenant_module_flags', '0016_ai_provider', '0015_ai_quota_ledger_consent', '0014_retention_settings', '0013_shipment_compliance', '0012_last_mile_stops', '0011_warehouse_stays', '0010_cold_chain', '0009_document_storage_key']);
   assert.equal(await hasStorageKey(), false);
+  // 0021 is gone completely: both tables and the new columns.
+  assert.equal(await tableExists('user_mfa'), false);
+  assert.equal(await tableExists('user_backup_codes'), false);
+  const columns = async (table) => (await query('all', `PRAGMA table_info(${table})`)).map((column) => column.name);
+  assert.ok(!(await columns('auth_sessions')).includes('public_id') && !(await columns('tenants')).includes('require_mfa'));
   assert.equal(await tableExists('temperature_readings'), false);
   assert.equal(await tableExists('ai_quota'), false);
   assert.equal(await tableExists('ai_calls'), false);
   await migrate();
   assert.equal(await hasStorageKey(), true);
+  assert.equal(await tableExists('user_mfa'), true);
+  assert.ok((await columns('auth_sessions')).includes('public_id') && (await columns('tenants')).includes('require_mfa'));
   // 0008 (trips) and older cannot be reversed: they refuse with a recovery note and stay applied.
-  await assert.rejects(migrationRunner.down(MIGRATIONS, { steps: 13 }), /0008_trips cannot be reversed.*restore the database backup/);
+  await assert.rejects(migrationRunner.down(MIGRATIONS, { steps: 14 }), /0008_trips cannot be reversed.*restore the database backup/);
   await migrate();
   assert.deepEqual((await migrationRunner.applied()).map((row) => row.id), MIGRATIONS.map((m) => m.id));
 });

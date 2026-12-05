@@ -72,6 +72,13 @@ open Critical or High finding. Tests written by the people who built the system 
 - Start-up (production): `JWT_SECRET` and `SECRETS_KEY` must exist, be 32+ characters and differ (`lib/startup-checks.js`).
   `SECRETS_KEY` no longer falls back to `JWT_SECRET`; old records stay readable until `npm run secrets:rotate -- --apply`.
 
+### 1e. Password rule for new passwords (stage 6)
+
+- Applies when a password is set: public sign-up, company creation, adding a team member, an admin reset, changing your own.
+  At least 12 characters (at most 72 bytes), a letter and a number; common passwords ("Password1234", "qwerty…"), keyboard or
+  alphabet runs, repeated characters and the user's own email are refused. The password is never echoed back.
+- Existing passwords are not forced to change: login only compares with the stored bcrypt hash. Tested in `test/password-policy.test.js`.
+
 ### 1a. Row level security fails closed (PostgreSQL)
 
 The mechanism is unchanged: after migrating, the app works as the login-less role `veyra_app` (`SET ROLE`), and every query

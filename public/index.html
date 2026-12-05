@@ -481,7 +481,7 @@
                   <label>Full name<input name="name" required maxlength="120" autocomplete="off" /></label>
                   <label>Email<input name="email" type="email" required maxlength="254" autocomplete="off" /></label>
                   <label>Role<select name="role" required><option value="operator">Operator (dispatcher)</option><option value="operations">Operations manager</option><option value="admin">Administrator</option></select></label>
-                  <label>Starting password<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="8+ chars, letter and number" /></label>
+                  <label>Starting password<input name="password" type="password" required minlength="12" autocomplete="new-password" placeholder="12+ chars, letter and number" /></label>
                   <div class="add-user-footer">
                     <p class="shipment-form-message" id="addUserMessage" role="status"></p>
                     <button class="btn btn-primary small" type="submit">Create account</button>
@@ -608,7 +608,7 @@
                   <label>Company name<input name="companyName" required maxlength="120" autocomplete="off" /></label>
                   <label>Administrator name<input name="adminName" required maxlength="120" autocomplete="off" /></label>
                   <label>Administrator email<input name="adminEmail" type="email" required maxlength="254" autocomplete="off" /></label>
-                  <label>Starting password<input name="adminPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="8+ chars, letter and number" /></label>
+                  <label>Starting password<input name="adminPassword" type="password" required minlength="12" autocomplete="new-password" placeholder="12+ chars, letter and number" /></label>
                   <label>Plan (14-day free trial)<select name="plan"><option value="starter">Starter · $99</option><option value="growth" selected>Growth · $249</option><option value="scale">Scale · $599</option><option value="enterprise">Enterprise · $1,499+</option></select></label>
                   <div class="add-user-footer">
                     <p class="shipment-form-message" id="addCompanyMessage" role="status"></p>
@@ -888,8 +888,8 @@
         </div>
         <div class="shipment-form-grid">
           <label class="span-2" id="currentPasswordLabel">Current password<input name="currentPassword" type="password" autocomplete="current-password" maxlength="72" /></label>
-          <label class="span-2">New password<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required placeholder="8+ characters, a letter and a number" /></label>
-          <label class="span-2">Repeat new password<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required /></label>
+          <label class="span-2">New password<input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required placeholder="12+ characters, a letter and a number" /></label>
+          <label class="span-2">Repeat new password<input name="repeatPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required /></label>
         </div>
         <div class="shipment-form-footer">
           <p class="shipment-form-message" id="passwordMessage" role="status"></p>

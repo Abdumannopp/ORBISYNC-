@@ -453,10 +453,28 @@ function passwordTooLong(password) {
   return Buffer.byteLength(password, 'utf8') > MAX_PASSWORD_BYTES;
 }
 
-function validateNewPassword(password) {
-  if (typeof password !== 'string' || password.length < 8 || passwordTooLong(password) || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    return `Password must be at least 8 characters (at most ${MAX_PASSWORD_BYTES} bytes) and include a letter and a number.`;
+// Applies only when a password is set or changed; logging in compares with bcrypt, so existing passwords keep working.
+const PASSWORD_MIN_LENGTH = 12;
+const COMMON_PASSWORD_PARTS = ['password', 'passw0rd', 'qwerty', '123456', 'abc123', 'letmein', 'welcome', 'admin', 'veyra', 'iloveyou', '111111', '000000'];
+// "abcdefghijk1", "123456789012": almost every character is the one before it plus or minus one.
+function mostlySequential(text) {
+  let steps = 0;
+  for (let i = 1; i < text.length; i += 1) if (Math.abs(text.charCodeAt(i) - text.charCodeAt(i - 1)) === 1) steps += 1;
+  return text.length > 0 && steps >= text.length - 3;
+}
+function validateNewPassword(password, email) {
+  const rule = `Password must be at least ${PASSWORD_MIN_LENGTH} characters (at most ${MAX_PASSWORD_BYTES} bytes) and include a letter and a number.`;
+  if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH || passwordTooLong(password) || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return rule;
   }
+  const lower = password.toLowerCase();
+  const stripped = lower.replace(/[^a-z0-9]/g, '');
+  if (COMMON_PASSWORD_PARTS.some((part) => stripped.startsWith(part) && stripped.replace(part, '').replace(/[0-9]/g, '').length < 4)
+    || /^(.)\1+$/.test(password) || new Set(password).size < 5 || mostlySequential(stripped)) {
+    return 'This password is too easy to guess. Use a longer phrase that is not a common password.';
+  }
+  const local = String(email || '').toLowerCase().split('@')[0].replace(/[^a-z0-9]/g, '');
+  if (local.length >= 4 && stripped.includes(local)) return 'The password must not contain your email address.';
   return null;
 }
 
@@ -991,7 +1009,7 @@ app.post('/api/signup', registerLimiter, async (req, res) => {
     }
     const identityError = validateNameAndEmail(name, email);
     if (identityError) return res.status(400).json({ success: false, message: identityError });
-    const passwordError = validateNewPassword(password);
+    const passwordError = validateNewPassword(password, email);
     if (passwordError) return res.status(400).json({ success: false, message: passwordError });
     // Enterprise is arranged with sales, never by self sign-up.
     if (!paddle.PLAN_KEYS.includes(plan)) return res.status(400).json({ success: false, message: 'Choose Starter, Growth or Scale. For Enterprise, contact sales.' });
@@ -1063,7 +1081,7 @@ app.post('/api/register', registerLimiter, async (req, res) => {
     }
     const identityError = validateNameAndEmail(name, email);
     if (identityError) return res.status(400).json({ success: false, message: identityError });
-    const passwordError = validateNewPassword(password);
+    const passwordError = validateNewPassword(password, email);
     if (passwordError) return res.status(400).json({ success: false, message: passwordError });
     if (REGISTRATION_INVITE_CODE) {
       const provided = Buffer.from(String(inviteCode || ''));
@@ -1377,7 +1395,7 @@ app.post('/api/me/password', authMiddleware, passwordLimiter, async (req, res) =
   if (typeof currentPassword !== 'string' || !currentPassword || passwordTooLong(currentPassword)) {
     return res.status(400).json({ success: false, message: 'Enter your current password.' });
   }
-  const passwordError = validateNewPassword(newPassword);
+  const passwordError = validateNewPassword(newPassword, req.user.email);
   if (passwordError) return res.status(400).json({ success: false, message: passwordError });
   if (newPassword === currentPassword) return res.status(400).json({ success: false, message: 'The new password must be different from the current one.' });
   try {
@@ -3599,7 +3617,7 @@ app.post('/api/admin/users', authMiddleware, requirePermission('users:write'), a
   if (!ALLOWED_ROLES.includes(role)) {
     return res.status(400).json({ success: false, message: `Role must be one of: ${ALLOWED_ROLES.join(', ')}.` });
   }
-  const passwordError = validateNewPassword(password);
+  const passwordError = validateNewPassword(password, email);
   if (passwordError) return res.status(400).json({ success: false, message: passwordError });
   try {
     const normalizedEmail = email.trim().toLowerCase();
@@ -4971,7 +4989,7 @@ app.post('/api/platform/tenants', authMiddleware, requirePlatformAdmin, async (r
   }
   const identityError = validateNameAndEmail(adminName, adminEmail);
   if (identityError) return res.status(400).json({ success: false, message: identityError });
-  const passwordError = validateNewPassword(adminPassword);
+  const passwordError = validateNewPassword(adminPassword, adminEmail);
   if (passwordError) return res.status(400).json({ success: false, message: passwordError });
   try {
     const result = await createTenantWithAdmin({

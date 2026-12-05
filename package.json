@@ -18,7 +18,8 @@
     "build:frontend": "vite build --config frontend/vite.config.mts",
     "dev:frontend": "vite build --watch --mode development --config frontend/vite.config.mts",
     "typecheck": "tsc -p frontend/tsconfig.json && tsc -p frontend/tsconfig.node.json",
-    "secrets:rotate": "node scripts/rotate-secrets.js"
+    "secrets:rotate": "node scripts/rotate-secrets.js",
+    "mfa:reset": "node scripts/reset-mfa.js"
   },
   "keywords": [
     "logistics",

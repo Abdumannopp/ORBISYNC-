@@ -326,6 +326,15 @@ Migration 0020 adds `paddle_events` (each Paddle webhook event is handled once).
 - **Remove `DB_RLS` from production variables.** `DB_RLS=off` now stops the server unless `NODE_ENV` is `development` or `test`.
 - With R2 storage, documents can be downloaded through 5-minute signed links (`GET /api/shipments/:id/documents/:docId/download-url`). If files are encrypted with `DOCUMENT_ENCRYPTION_KEY`, the server download is used instead. Browser CORS for the bucket: [docs/SECURITY.md](docs/SECURITY.md#1b-short-download-links-for-documents-in-r2).
 
+### Two-factor authentication (module M1)
+
+Migration 0021 adds `user_mfa`, `user_backup_codes`, `tenants.require_mfa` and new columns on `auth_sessions` (public id, IP, device, last use). **Take a backup before deploying.** It is reversible, but rolling back removes everyone's 2FA setup (they would sign in with the password alone until they set it up again).
+
+- `SECRETS_KEY` must be set (it encrypts the 2FA keys). Do not change it later without `npm run secrets:rotate`-style re-encryption: keys encrypted with an old `SECRETS_KEY` become unreadable and those people need an administrator reset.
+- **The platform owner must set up 2FA on their first production sign-in** (before anything else works). Do it right after deploying, with your phone at hand, and save the backup codes somewhere safe (not in the repository).
+- Behind a proxy, make sure the client address is correct (`TRUST_PROXY`), because it is stored with each session and used for rate limits.
+- Optional: `MFA_LOGIN_RATE_LIMIT_MAX` (default 30 code attempts per 15 minutes per address).
+- Break-glass: `npm run mfa:reset -- --email <person>`; see [docs/RECOVERY.md](docs/RECOVERY.md).
 ### Inventory (warehouse stock)
 
 Migration 0022 adds the inventory tables (`warehouses`, `warehouse_locations`, `products`, `stock_levels`, `stock_movements`). **Take a backup before deploying.** It is reversible, but rolling back deletes all inventory data entered since.

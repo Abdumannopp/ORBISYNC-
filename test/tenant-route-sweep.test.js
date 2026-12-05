@@ -154,14 +154,18 @@ async function makeData(cookie, tenantId, tag) {
   own.user = (await created(await json(cookie, 'POST', '/api/admin/users', { name: tag, email: `op-${tenantId}@sweep.example`, password: 'sweep-op-pass-12', role: 'operator' }), 'user')).user.id;
   await login(`op-${tenantId}@sweep.example`, 'sweep-op-pass-12'); // gives the operator a session to revoke
   own.adminEmail = tag === MARK ? 'anna@sweep-a.example' : 'bob@sweep-b.example';
+  const sessionsOf = () => sys(async () => (await database.sql.all('SELECT s.public_id AS id FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE lower(u.email) = ? AND s.public_id IS NOT NULL', [own.adminEmail])).map((row) => row.id));
+  const known = new Set(await sessionsOf());
   await login(own.adminEmail, 'CompanyPass2026'); // a second device of the admin, to remove from "my devices"
+  // Exactly the session that login created (never the one the test is using).
+  const fresh = (await sessionsOf()).filter((id) => !known.has(id));
+  assert.equal(fresh.length, 1, 'one new session');
+  own.session = fresh[0];
   await created(await json(cookie, 'POST', '/api/market-rates', { lines: `${tag}; Almaty; 1500` }), 'market rate');
   await created(await json(cookie, 'POST', '/api/border-waits', { lines: 'UZ; KZ; 6' }), 'border wait');
   await sys(async () => {
     own.marketRate = (await database.sql.get('SELECT id FROM market_rates WHERE tenant_id = ? ORDER BY id DESC', [tenantId])).id;
     own.borderWait = (await database.sql.get('SELECT id FROM border_waits WHERE tenant_id = ? ORDER BY id DESC', [tenantId])).id;
-    const adminId = (await database.sql.get('SELECT id FROM users WHERE lower(email) = ?', [own.adminEmail])).id;
-    own.session = (await database.sql.get('SELECT public_id AS id FROM auth_sessions WHERE user_id = ? AND public_id IS NOT NULL AND revoked_at IS NULL ORDER BY created_at DESC, jti DESC', [adminId])).id;
     const numeric = Number(String(own.shipment).replace(/\D/g, ''));
     // Rows that arrive from outside (email, background work, NEXUS) are planted as the server would.
     own.inbox = (await database.sql.run("INSERT INTO inbox_items (tenant_id, body, status, subject) VALUES (?, ?, 'new', ?)", [tenantId, tag, tag])).id;

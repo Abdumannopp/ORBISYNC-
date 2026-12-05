@@ -326,6 +326,13 @@ Migration 0020 adds `paddle_events` (each Paddle webhook event is handled once).
 - **Remove `DB_RLS` from production variables.** `DB_RLS=off` now stops the server unless `NODE_ENV` is `development` or `test`.
 - With R2 storage, documents can be downloaded through 5-minute signed links (`GET /api/shipments/:id/documents/:docId/download-url`). If files are encrypted with `DOCUMENT_ENCRYPTION_KEY`, the server download is used instead. Browser CORS for the bucket: [docs/SECURITY.md](docs/SECURITY.md#1b-short-download-links-for-documents-in-r2).
 
+### Inventory (warehouse stock)
+
+Migration 0022 adds the inventory tables (`warehouses`, `warehouse_locations`, `products`, `stock_levels`, `stock_movements`). **Take a backup before deploying.** It is reversible, but rolling back deletes all inventory data entered since.
+
+- The module is off for companies that chose their modules; an administrator switches it on. (Older companies that never chose see every module, including this one.)
+- The browser may now ask for the **camera** on our own pages (`Permissions-Policy: camera=(self)`), only when someone presses *Scan with camera*. Other sites still cannot use it.
+
 ### Document storage key
 
 Migration 0009 (see "Where document files are kept"). Reversible while no file is in R2.

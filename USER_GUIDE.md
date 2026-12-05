@@ -157,6 +157,17 @@ ROUTE, PULSE and SENTINEL work without an AI key: they only look at the history 
 - **Backups.** With the default SQLite file, a copy of the whole database is made every day and the last 7 are kept (with PostgreSQL, the database provider makes the copies, and document files kept in R2 need the bucket's own backup). **Important:** these copies sit on the server disk, so if the disk is lost they are lost too. Download them now and then with "Dashboard → Backups → Download" and keep them elsewhere (computer, cloud). Only the platform owner can do this, because the file holds every company's data.
 - **Activity log.** The administrator sees in "Activity log" who changed accounts, passwords, settings, payments, customer links and backups.
 
+## Inventory (warehouse stock)
+
+An administrator switches it on in *Team & settings → Modules → Inventory*. Then **Inventory** appears in the menu.
+
+1. **Warehouses:** add a warehouse (code and name). It gets a *MAIN* area; add zones and bins (e.g. `A-01-02`) when you need them.
+2. **Products:** SKU, name, optional barcode and a *low-stock level* (you get a warning when the total falls to it).
+3. **Move stock:** *Stock in* (goods arrive), *Stock out* (goods leave), *Transfer* (between bins or warehouses). Scan a barcode or a bin code with the camera (on phones that support it), a USB scanner, or type it. You can write the load number (SHP-12) to link it to a shipment.
+4. **Stock count** (administrators): type what you counted; the difference is recorded with your reason.
+5. Stock never goes below zero by mistake. Only an administrator can allow it, on purpose. Pressing *Save* twice saves once.
+6. **Stock** shows what is where, low-stock warnings and a CSV download. **History** shows every change: who, when, how much.
+
 ## Quotes & Pricing
 
 "Quotes" in the side menu. To give a customer a price before there is a load:

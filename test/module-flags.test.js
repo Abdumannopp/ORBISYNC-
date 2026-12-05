@@ -75,7 +75,7 @@ after(async () => {
 
 test('the allowlist: core always on; NULL or a damaged value = legacy full access; new = core only; a sub-module needs its parent', () => {
   assert.deepEqual(modulesLib.CORE, ['shipments', 'tracking', 'quotes', 'carriers', 'inbox', 'analytics']);
-  assert.deepEqual(modulesLib.OPTIONAL_KEYS, ['multi_leg', 'rail', 'ocean', 'air', 'warehouse', 'last_mile', 'cold_chain', 'compliance', 'vault_ai', 'automations']);
+  assert.deepEqual(modulesLib.OPTIONAL_KEYS, ['multi_leg', 'rail', 'ocean', 'air', 'warehouse', 'last_mile', 'inventory', 'cold_chain', 'compliance', 'vault_ai', 'automations']);
   assert.ok(!modulesLib.KEYS.includes('vault'), 'vault is not a module page');
   for (const stored of [null, undefined, '', 'not json', '[]', '7']) {
     const resolved = modulesLib.resolve(stored);

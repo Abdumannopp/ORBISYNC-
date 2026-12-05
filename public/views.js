@@ -7,7 +7,7 @@
    fetchDashboardData, loadAdminConsole.
    ========================================================= */
 (function () {
-  const VIEWS = ['dashboard', 'shipments', 'trips', 'tracking', 'quotes', 'inbox', 'command', 'automation', 'carriers', 'agents', 'analytics', 'billing', 'settings'];
+  const VIEWS = ['dashboard', 'shipments', 'trips', 'inventory', 'tracking', 'quotes', 'inbox', 'command', 'automation', 'carriers', 'agents', 'analytics', 'billing', 'settings'];
   const STATUS_ORDER = ['New', 'Sourcing', 'Pending Approval', 'Dispatched', 'In Transit', 'Exception', 'Delivered', 'Cancelled'];
   const STATUS_COLORS = {
     New: '#2563ff',
@@ -241,6 +241,9 @@
     } else if (view === 'trips') {
       if (search) search.value = '';
       window.VeyraTrips?.render();
+    } else if (view === 'inventory') {
+      if (search) search.value = '';
+      window.VeyraInventory?.render();
     } else if (view === 'tracking') {
       if (search) search.value = '';
       renderTracking();
@@ -2529,6 +2532,7 @@
     if (state.view === 'quotes') await renderQuotes();
     if (state.view === 'command') await renderCommand();
     if (state.view === 'trips') await window.VeyraTrips?.render();
+    if (state.view === 'inventory') await window.VeyraInventory?.render();
     if (state.view === 'tracking') await renderTracking();
     if (state.view === 'automation') await renderStudio(true);
     if (state.view === 'billing') await renderBilling();

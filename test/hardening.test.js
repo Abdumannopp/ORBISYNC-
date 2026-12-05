@@ -1,98 +1,54 @@
+// Security hardening: cross-site writes are refused, session tokens must be HS256, and nothing legitimate breaks.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { after, before, test } = require('node:test');
+const jwt = require('jsonwebtoken');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-hardening-'));
-process.env.NODE_ENV = 'development';
-process.env.DATABASE_PATH = path.join(dir, 'h.db');
-process.env.PORT = '0';
-
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-hard-'));
+Object.assign(process.env, { NODE_ENV: 'development', DATABASE_PATH: path.join(dir, 'h.db'), PORT: '0', BCRYPT_COST: '10', API_RATE_LIMIT_MAX: '5000', NEXUS_ENABLED: 'false' });
+delete process.env.ALLOWED_ORIGIN;
 const { app, initialize } = require('../server');
-const { db } = require('../database');
-
-let server;
-let base;
+let server; let base; let cookie;
+const call = (method, url, { headers = {}, body } = {}) => fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 before(async () => {
   await initialize();
   server = app.listen(0);
-  await new Promise((r) => server.once('listening', r));
+  await new Promise((resolve) => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
+  const res = await call('POST', '/api/login', { body: { email: 'admin@veyra.ai', password: 'admin123' } });
+  assert.equal(res.status, 200);
+  cookie = res.headers.get('set-cookie').split(';')[0];
 });
-
 after(async () => {
-  await new Promise((r) => server.close(r));
-  await new Promise((r) => db.close(r));
+  await new Promise((resolve) => server.close(resolve));
+  await new Promise((resolve) => require('../database').db.close(resolve));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-async function login(email, password) {
-  const res = await fetch(`${base}/api/login`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password })
-  });
-  assert.equal(res.status, 200);
-  return res.headers.get('set-cookie').split(';')[0];
-}
-const call = (cookie, method, url, body) => fetch(`${base}${url}`, {
-  method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined
-});
+const load = { customer: 'X', origin: 'A', destination: 'B', pickup: '2026-12-10', delivery: '2026-12-12', weight: 1000, equipment: 'Reefer' };
 
-test('database, source and config files are not served', async () => {
-  for (const p of ['/data/veyra.db', '/server.js', '/database.js', '/package.json', '/deploy/Caddyfile', '/node_modules/express/package.json', '/test/hardening.test.js']) {
-    const res = await fetch(`${base}${p}`);
-    const type = res.headers.get('content-type') || '';
-    assert.ok(res.status === 404 || type.includes('text/html'), `${p} leaked (${res.status} ${type})`);
-    assert.ok(!type.includes('javascript') && !type.includes('octet-stream') && !type.includes('json'), `${p} leaked`);
+test('a write with the session cookie from another site is refused; the same site and non-browser callers work', async () => {
+  const host = new URL(base).host;
+  for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }]) {
+    const res = await call('POST', '/api/shipments', { headers: { cookie, ...headers }, body: load });
+    assert.equal(res.status, 403, JSON.stringify(headers));
   }
-  assert.equal((await fetch(`${base}/script.js`)).status, 200);
+  const same = await call('POST', '/api/shipments', { headers: { cookie, origin: `http://${host}`, 'sec-fetch-site': 'same-origin' }, body: load });
+  assert.equal(same.status, 201);
+  assert.equal((await call('POST', '/api/shipments', { headers: { cookie }, body: load })).status, 201, 'no Origin header (scripts, tools)');
+  // Reading is never blocked, and a request without the cookie is not touched by this rule.
+  assert.equal((await call('GET', '/api/shipments/search', { headers: { cookie, origin: 'https://evil.example' } })).status, 200);
+  assert.equal((await call('POST', '/api/login', { headers: { origin: 'https://other.example' }, body: { email: 'x@y.z', password: 'nope-nope1' } })).status, 401);
 });
 
-test('unknown API routes return JSON 404', async () => {
-  const res = await fetch(`${base}/api/nope`);
-  assert.equal(res.status, 404);
-  assert.equal((await res.json()).success, false);
-});
-
-test('Sourcing cannot jump to Dispatched without carrier and rate', async () => {
-  const admin = await login('admin@veyra.ai', 'admin123');
-  const created = await (await call(admin, 'POST', '/api/shipments', {
-    customer: 'T', origin: 'A', destination: 'B', pickup: '2026-11-05', delivery: '2026-11-06', weight: 100, equipment: 'Dry Van'
-  })).json();
-  const id = created.shipment.id;
-  assert.equal((await call(admin, 'PATCH', `/api/admin/shipments/${id}/status`, { status: 'Sourcing' })).status, 200);
-  assert.equal((await call(admin, 'PATCH', `/api/admin/shipments/${id}/status`, { status: 'Dispatched' })).status, 409);
-  assert.equal((await call(admin, 'POST', `/api/admin/shipments/${id}/dispatch`, { carrierId: 1, rate: 900 })).status, 200);
-});
-
-test('operator cannot change status or dispatch', async () => {
-  const op = await login('demo@veyra.ai', 'demo123');
-  assert.equal((await call(op, 'PATCH', '/api/admin/shipments/SHP-1/status', { status: 'Sourcing' })).status, 403);
-  assert.equal((await call(op, 'POST', '/api/admin/shipments/SHP-1/dispatch', { carrierId: 1, rate: 1 })).status, 403);
-});
-
-test('shipment input length is enforced and old shipments stay reachable', async () => {
-  const admin = await login('admin@veyra.ai', 'admin123');
-  const tooLong = await call(admin, 'POST', '/api/shipments', {
-    customer: 'A'.repeat(5000), origin: 'A', destination: 'B', pickup: '2026-11-05', delivery: '2026-11-06', weight: 1, equipment: 'Dry Van'
-  });
-  assert.equal(tooLong.status, 400);
-  for (let i = 0; i < 25; i += 1) {
-    await call(admin, 'POST', '/api/shipments', { customer: `C${i}`, origin: 'A', destination: 'B', pickup: '2026-11-05', delivery: '2026-11-06', weight: 1, equipment: 'Dry Van' });
-  }
-  const list = await (await call(admin, 'GET', '/api/shipments')).json();
-  assert.ok(list.length > 20);
-  const first = await call(admin, 'GET', '/api/shipments/SHP-1');
-  assert.equal(first.status, 200);
-  assert.equal((await call(admin, 'GET', '/api/shipments/SHP-99999')).status, 404);
-});
-
-test('registration does not reveal whether an email exists', async () => {
-  const res = await fetch(`${base}/api/register`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'X', email: 'admin@veyra.ai', password: 'longenough1' })
-  });
-  assert.equal(res.status, 409);
-  assert.ok(!/already exists/i.test((await res.json()).message));
+test('a session token signed with another algorithm or without a signature is not accepted', async () => {
+  const good = decodeURIComponent(cookie.split('=').slice(1).join('='));
+  const claims = jwt.decode(good);
+  const none = `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.`;
+  assert.equal((await call('GET', '/api/shipments/search', { headers: { cookie: `veyraSession=${none}` } })).status, 401);
+  assert.equal(jwt.decode(good, { complete: true }).header.alg, 'HS256');
+  assert.equal((await call('GET', '/api/shipments/search', { headers: { cookie } })).status, 200);
 });

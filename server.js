@@ -379,6 +379,26 @@ app.use(cors({
   origin: isProduction ? process.env.ALLOWED_ORIGIN || false : true,
   credentials: true
 }));
+// Cross-site request check (defence in depth next to SameSite=Lax): a browser request that changes data, carries the
+// session cookie and names another site as its origin is refused. Webhooks, tools and same-origin pages are unaffected
+// (they send no session cookie, no Origin, or their own origin). ALLOWED_ORIGIN, if set, is a trusted extra origin.
+function crossSiteWrite(req) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return false;
+  if (!String(req.headers.cookie || '').includes(`${SESSION_COOKIE}=`)) return false;
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (site === 'cross-site') return !process.env.ALLOWED_ORIGIN;
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return origin === 'null';
+  try {
+    const host = new URL(origin).host;
+    return host !== req.headers.host && origin !== process.env.ALLOWED_ORIGIN;
+  } catch (_) {
+    return true;
+  }
+}
+app.use((req, res, next) => (crossSiteWrite(req)
+  ? res.status(403).json({ success: false, message: 'Cross-site request refused.' })
+  : next()));
 // GPS providers send batches of positions, so their endpoint accepts larger bodies.
 const smallJson = express.json({ limit: '50kb' });
 const gpsJson = express.json({ limit: '1mb' });
@@ -724,7 +744,7 @@ function makeToken(user) {
       jti
     },
     JWT_SECRET,
-    { expiresIn: SESSION_DURATION_SECONDS }
+    { expiresIn: SESSION_DURATION_SECONDS, algorithm: 'HS256' }
   );
   return { token, jti, expiresAt };
 }
@@ -756,7 +776,7 @@ async function authMiddleware(req, res, next) {
   }
 
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
+    const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     if (!(await isAuthSessionActive(payload.jti))) {
       return res.status(401).json({
         success: false,
@@ -1127,7 +1147,7 @@ app.post('/api/logout', async (req, res) => {
   const token = readSessionCookie(req);
   if (token) {
     try {
-      const payload = jwt.verify(token, JWT_SECRET);
+      const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
       await revokeAuthSession(payload.jti);
     } catch (error) {
       // Expired or malformed cookies are still cleared below.
@@ -2720,7 +2740,7 @@ app.get('/api/integrations/mail-oauth/callback', authMiddleware, requirePermissi
   const fail = (reason) => res.redirect(`/?mailbox=error&reason=${encodeURIComponent(String(reason).slice(0, 200))}`);
   let claims;
   try {
-    claims = jwt.verify(String(req.query.state || ''), JWT_SECRET);
+    claims = jwt.verify(String(req.query.state || ''), JWT_SECRET, { algorithms: ['HS256'] });
   } catch (_) {
     return fail('The sign-in took too long or is not valid. Start again.');
   }

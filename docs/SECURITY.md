@@ -60,6 +60,14 @@ open Critical or High finding. Tests written by the people who built the system 
 - **Production start**: `NODE_ENV=production`, `JWT_SECRET` and (first start only) `INITIAL_ADMIN_NAME/EMAIL/PASSWORD`
   (12+ characters) are required; the server refuses to start without them. The document-storage settings are checked at start-up too.
 
+### 1d. Cross-site writes and token algorithm (hardening stage)
+
+- A request that changes data, carries the session cookie and comes from another site (`Origin` of another host, `null`, or
+  `Sec-Fetch-Site: cross-site`) is refused with 403, in addition to `SameSite=Lax`. Same-origin pages, scripts without an
+  `Origin`, webhooks (no session cookie) and `ALLOWED_ORIGIN` are unaffected. Tested in `test/hardening.test.js`.
+- Session and mail-connection tokens are signed and verified with HS256 only (a token with no signature or another algorithm is
+  refused). Tested.
+
 ### 1a. Row level security fails closed (PostgreSQL)
 
 The mechanism is unchanged: after migrating, the app works as the login-less role `veyra_app` (`SET ROLE`), and every query

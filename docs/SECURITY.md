@@ -250,7 +250,7 @@ expected and what happened. Do not test against other companies' real data.
 ## Company isolation sweep (P0-4)
 
 - `test/tenant-route-sweep.test.js` builds the same records for two companies and tries **every** API route that takes an id
-  as company B with company A's ids (91 routes). For each route it first proves the request really works on B's own record (2xx),
+  as company B with company A's ids (84 of the 95 routes with an id; the other 11 are exempt with a reason; 71 have a proven body). For each route it first proves the request really works on B's own record (2xx),
   so a pass is not just a rejected body; then the same request with A's id must answer 400/403/404/409/415/422 and must not contain
   A's data. Afterwards every row A owns, in every table with `tenant_id`, is compared byte for byte with the state before the sweep.
 - A new route with an id makes the test fail until it is added to the sweep or to `EXEMPT` with a reason (public token links,

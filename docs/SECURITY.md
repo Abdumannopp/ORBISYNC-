@@ -259,3 +259,13 @@ expected and what happened. Do not test against other companies' real data.
 - Checked by breaking isolation on purpose (a carrier update and a quote read without the company filter): the test failed both times.
 - Runs on SQLite and on PostgreSQL (with row level security underneath).
 - Fix found by the sweep: `GET /api/shipments/:id/events` returned an empty list for another company's load; it now answers 404.
+
+## Invoices
+
+- The server computes all amounts in whole minor units (no floating point); the client's totals are ignored.
+- An approved invoice cannot be edited (conditional update on status and version). The number is taken from a per-company, per-year counter inside the same transaction as the approval, plus a unique index.
+- Only `invoices:approve` can approve, cancel an approved invoice or change the invoice settings. A cancelled invoice cannot be revived.
+- The customer link `/i/:token` holds 192 random bits, only the SHA-256 is stored, it expires after 30 days, is rate limited, and dies when the invoice is cancelled. SMS/WhatsApp go only to the phone saved on the invoice.
+- All five tables have row level security; the route sweep covers every invoice id route.
+- Not done: official e-invoice integration, credit notes, email sending. Tax rates are set by each company; they must be confirmed by an accountant.
+

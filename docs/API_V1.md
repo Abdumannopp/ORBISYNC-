@@ -115,3 +115,19 @@ every call the plan does not allow** (`402`, see `needsPlan` in `server.js`), wh
   `needsAi: true` (`readOrders`, `readDocuments`); screens of a plan without `ai` leave them out.
 - Routes closed to plans without `ai`: `POST /api/agents/flow/parse`, `POST /api/inbox/:id/parse`,
   `POST /api/shipments/:id/documents/:docId/extract`, and NEXUS's automatic reading of emails and documents.
+
+## Invoices (permissions `invoices:read`, `invoices:write`, `invoices:approve`)
+
+Given to admin and operations. Amounts in the API are decimal strings or numbers in the invoice currency; the server computes every total (never trust a client total).
+Money is stored in the smallest unit of the currency; quantity in thousandths; discount and tax rates in basis points. Rounding: half away from zero, per line.
+
+- `GET /api/invoices?status=draft|approved|sent|cancelled`, `POST /api/invoices` (`customer {name,address,taxId,phone}`, `currency`, `issueDate`, `dueDate`, `notes`, `lines [{description, quantity, unitPrice, discountPercent, taxRate}]`, or `{ fromShipment: "SHP-12" }` to start from a load's customer price; 409 if it has none). Tax defaults to the company setting (0% until the company sets it).
+- `GET /api/invoices/:id` (with `events`: history incl. send history), `PUT /api/invoices/:id` (drafts only; send `version`, a stale version → 409).
+- `POST /api/invoices/:id/approve` (needs `invoices:approve`): gives the number `PREFIX-YEAR-000001`, unique per company and year, never reused. After this the invoice cannot be edited.
+- `POST /api/invoices/:id/cancel` with `reason` (required). A draft: anyone who may write. An approved or sent invoice: `invoices:approve` only. Cancelled is final; numbers are not reused.
+- `POST` or `GET /api/invoices/:id/pdf` (`?inline=1` to view): real PDF; draft and cancelled ones carry a watermark.
+- `POST /api/invoices/:id/send` with `channel` manual|sms|whatsapp. SMS/WhatsApp go only to the phone written on the invoice, as a private link (valid 30 days, only its hash is stored). A failed send answers 502, is kept in the history and the status does not change.
+- `GET/PUT /api/invoices/settings`: prefix, seller details, default tax rate and label, default due days, bank details, footer (PUT needs `invoices:approve`).
+- Public: `GET /i/:token` gives the customer the PDF of that one invoice.
+
+This is a commercial invoice, not an official electronic tax invoice (that integration comes later). Tax rules must be confirmed by a lawyer or accountant before use.

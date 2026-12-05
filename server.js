@@ -227,7 +227,7 @@ const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), BCRYP
 
 const ROLE_PERMISSIONS = {
   admin: ['*'],
-  operations: ['inventory:read', 'inventory:write', 'shipments:finance', 'analytics:read', 'dashboard:read', 'carriers:read', 'carriers:write', 'shipments:read', 'shipments:create', 'shipments:status', 'shipments:dispatch', 'shipments:track', 'shipments:message', 'shipments:document', 'users:read'],
+  operations: ['inventory:read', 'inventory:write', 'invoices:read', 'invoices:write', 'invoices:approve', 'shipments:finance', 'analytics:read', 'dashboard:read', 'carriers:read', 'carriers:write', 'shipments:read', 'shipments:create', 'shipments:status', 'shipments:dispatch', 'shipments:track', 'shipments:message', 'shipments:document', 'users:read'],
   // Dispatchers log where the truck is ("check calls") and message drivers, but cannot book or change status.
   operator: ['inventory:read', 'dashboard:read', 'carriers:read', 'shipments:read', 'shipments:create', 'shipments:track', 'shipments:message', 'shipments:document']
 };
@@ -3669,6 +3669,17 @@ app.get('/api/me', authMiddleware, async (req, res) => {
 require('./lib/mfa-routes').register(app, { authMiddleware, requirePermission, passwordLimiter, audit, sendError, getClientIp, getUserPasswordHash });
 // Warehouse inventory (stock in/out/transfer/count, catalogue, reports): lib/inventory-routes.js.
 require('./lib/inventory-routes').register(app, { authMiddleware, requirePermission, requireModule, hasPermission, audit, sendError });
+// Invoices: drafts, approval with a per-company number, PDF, sending a private link by SMS/WhatsApp, history.
+const invoiceLinkLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyGenerator: (req) => `invoice-link:${getClientIp(req)}`, message: 'Too many requests.' });
+require('./lib/invoice-routes').register(app, {
+  authMiddleware, requirePermission, hasPermission, audit, sendError, runAsSystem, runAsTenant,
+  publicLimiter: invoiceLinkLimiter, publicUrl: PUBLIC_URL || null,
+  sendText: async (req, { channel, to, body }) => {
+    const tenant = await getTenant(req.user.tenantId);
+    const { config } = messaging.resolveConfig(tenant, DEFAULT_TENANT_ID);
+    return messaging.send(config, { channel, to, body });
+  }
+});
 
 app.get('/api/admin/users', authMiddleware, requirePermission('users:read'), async (req, res) => {
   try {
@@ -5148,7 +5159,8 @@ module.exports = {
   app,
   initialize,
   startServer,
-  authRateLimiters
+  authRateLimiters,
+  ROLE_PERMISSIONS // read by tests (e.g. to check a writer without approve rights)
 };
 
 if (require.main === module) {

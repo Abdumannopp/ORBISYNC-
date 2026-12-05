@@ -94,6 +94,7 @@ npm run migrate -- down 1
 | `0021_two_factor_auth` | Two-factor authentication: `user_mfa` (encrypted key, last used step), `user_backup_codes` (hashed, single use), `tenants.require_mfa`, and session details on `auth_sessions` (public id, IP, device, last use, 2FA flag); row level security on both new tables | Yes (removes everyone's 2FA setup) |
 | `0022_warehouse_inventory` | Inventory: `warehouses`, `warehouse_locations` (zones and bins), `products` (SKU and barcode unique per company), `stock_levels` (current quantity per product and location), `stock_movements` (history, only added to; idempotency key unique per company); row level security on all five | Yes (removes all inventory data: back up first) |
 | `0023_invoicing` | Invoices: `invoices`, `invoice_lines`, `invoice_events`, `invoice_counters` (per company and year), `invoice_settings`; number unique per company; row level security on all five | Yes, but refused while any invoice exists (invoices are financial records) |
+| `0024_audit_user_agent` | Activity log: `audit_log.user_agent` (the device, up to 200 characters) | Yes (drops the column) |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.

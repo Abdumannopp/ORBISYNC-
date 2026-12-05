@@ -131,3 +131,7 @@ Money is stored in the smallest unit of the currency; quantity in thousandths; d
 - Public: `GET /i/:token` gives the customer the PDF of that one invoice.
 
 This is a commercial invoice, not an official electronic tax invoice (that integration comes later). Tax rules must be confirmed by a lawyer or accountant before use.
+
+## Security events
+
+- `GET /api/settings/security/events` (needs `settings:write`): two-factor and signed-in-device lines of the last 30 days for the caller's company, newest first: `action`, `detail`, `ip`, `device` (readable name), `actor`, `createdAt`. Older lines are removed automatically.

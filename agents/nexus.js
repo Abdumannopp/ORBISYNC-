@@ -544,6 +544,7 @@ async function retentionSweep() {
       await db.recordAudit(tenant.id, { action: 'retention.auto', detail: Object.entries(removed).filter(([, count]) => count).map(([key, count]) => `${key}: ${count}`).join('; ') || 'nothing to remove' });
       companies += 1;
     }
+    await db.purgeSecurityEvents(); // two-factor and device log lines: 30 days, for every company
     return companies;
   });
 }

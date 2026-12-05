@@ -921,7 +921,7 @@ const aiContext = (req, shipmentId = null) => ({ log: agentLogger(req, shipmentI
 
 // Writes one line to the company's activity log. Never blocks or fails the request it describes.
 function audit(req, action, detail = null) {
-  recordAudit(req.user.tenantId, { actorId: req.user.id, action, detail, ip: getClientIp(req) })
+  recordAudit(req.user.tenantId, { actorId: req.user.id, action, detail, ip: getClientIp(req), userAgent: req.headers['user-agent'] })
     .catch((error) => console.error('[audit] failed:', error.message));
 }
 
@@ -1230,7 +1230,7 @@ app.post('/api/login/mfa', mfaLoginLimiter, async (req, res) => {
     if (!user || user.disabled_at || user.id !== payload.id || passwordStamp(user.password) !== payload.ph) {
       return res.status(401).json({ success: false, code: 'MFA_CHALLENGE_INVALID', message: 'Sign-in timed out. Enter your password again.' });
     }
-    const audited = (action, detail = null) => recordAudit(user.tenant_id, { actorId: user.id, action, detail, ip: getClientIp(req) })
+    const audited = (action, detail = null) => recordAudit(user.tenant_id, { actorId: user.id, action, detail, ip: getClientIp(req), userAgent: req.headers['user-agent'] })
       .catch((error) => console.error('[audit] failed:', error.message));
     const lock = await mfaLib.lockStatus(user.id);
     if (lock.locked) {

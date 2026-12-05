@@ -226,6 +226,29 @@
     return card;
   }
 
+  // Two-factor and device changes of the last 30 days (administrators; older lines are removed automatically).
+  const EVENT_TEXT = {
+    'mfa.setup_started': 'Started two-factor setup', 'mfa.enabled': 'Turned two-factor on', 'mfa.disabled': 'Turned two-factor off',
+    'mfa.login': 'Signed in with a code', 'mfa.login_failed': 'Wrong code at sign-in', 'mfa.backup_codes_regenerated': 'New backup codes',
+    'mfa.reset': 'Two-factor reset by an administrator', 'mfa.reset_cli': 'Two-factor reset on the server', 'mfa.policy_changed': 'Company rule changed',
+    'session.revoked': 'Device signed out', 'session.revoked_others': 'Other devices signed out', 'session.revoked_all': 'All devices signed out by an administrator'
+  };
+  function eventsCard(data) {
+    const card = section('Security events', 'Last 30 days. Older lines are removed automatically. No codes or keys are ever recorded.');
+    if (!data.events.length) { card.append(text('p', 'muted', 'Nothing recorded in the last 30 days.')); return card; }
+    const list = document.createElement('ul');
+    list.className = 'sec-events';
+    for (const event of data.events.slice(0, 50)) {
+      const item = document.createElement('li');
+      const who = [event.actor, event.detail].filter(Boolean).join(' - ');
+      const where = [event.device, event.ip].filter(Boolean).join(', ');
+      item.textContent = `${EVENT_TEXT[event.action] || event.action}${who ? `: ${who}` : ''}${where ? ` (${where})` : ''} - ${when(event.createdAt)}`;
+      list.append(item);
+    }
+    card.append(list);
+    return card;
+  }
+
   /* ---------- entry points ---------- */
   async function openSelf() {
     const turn = ++showing;
@@ -248,13 +271,15 @@
         return;
       }
       nodes.push(mfaCard(status));
-      const [sessions, policy] = await Promise.all([
+      const [sessions, policy, events] = await Promise.all([
         api('GET', '/api/me/sessions').catch(() => null),
-        typeof hasPermission === 'function' && hasPermission('settings:write') ? api('GET', '/api/settings/security').catch(() => null) : null
+        typeof hasPermission === 'function' && hasPermission('settings:write') ? api('GET', '/api/settings/security').catch(() => null) : null,
+        typeof hasPermission === 'function' && hasPermission('settings:write') ? api('GET', '/api/settings/security/events').catch(() => null) : null
       ]);
       if (turn !== showing) return;
       if (sessions) nodes.push(devicesCard(sessions.sessions));
       if (policy) nodes.push(policyCard(policy));
+      if (events) nodes.push(eventsCard(events));
       body.replaceChildren(...nodes);
     } catch (error) { failed(error); }
   }

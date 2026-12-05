@@ -1596,6 +1596,18 @@ const MIGRATIONS = [
       if (Number(used?.n) > 0) throw new Error('0023_invoicing cannot be reversed while invoices exist. Recovery: restore the database backup taken before the upgrade.');
       for (const table of ['invoice_settings', 'invoice_counters', 'invoice_events', 'invoice_lines', 'invoices']) await run(`DROP TABLE IF EXISTS ${table}`);
     }
+  },
+  {
+    // The activity log also records which device did it (the browser's User-Agent, cut to 200 characters).
+    id: '0024_audit_user_agent',
+    name: 'Activity log: which device did it',
+    transactional: false,
+    up: async () => {
+      await ensureColumns('audit_log', [['user_agent', 'TEXT']]);
+    },
+    down: async () => {
+      await run('ALTER TABLE audit_log DROP COLUMN user_agent');
+    }
   }
 ];
 
@@ -2096,10 +2108,33 @@ async function setUserPassword(tenantId, id, passwordHash) {
 
 /* ---------------- audit log ---------------- */
 
-async function recordAudit(tenantId, { actorId = null, action, detail = null, ip = null }) {
+async function recordAudit(tenantId, { actorId = null, action, detail = null, ip = null, userAgent = null }) {
   assertTenant(tenantId);
-  await run('INSERT INTO audit_log (tenant_id, actor_id, action, detail, ip) VALUES (?, ?, ?, ?, ?)',
-    [tenantId, actorId, String(action).slice(0, 60), detail ? String(detail).slice(0, 300) : null, ip ? String(ip).slice(0, 60) : null]);
+  await run('INSERT INTO audit_log (tenant_id, actor_id, action, detail, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?)',
+    [tenantId, actorId, String(action).slice(0, 60), detail ? String(detail).slice(0, 300) : null, ip ? String(ip).slice(0, 60) : null, userAgent ? String(userAgent).slice(0, 200) : null]);
+}
+
+// Security events (two-factor and signed-in-device changes) are kept for 30 days only, then removed. Other log lines stay.
+const SECURITY_EVENT_DAYS = 30;
+const SECURITY_EVENT_FILTER = "(action LIKE 'mfa.%' OR action LIKE 'session.%')";
+
+async function listSecurityEvents(tenantId, { limit = 200 } = {}) {
+  return all(
+    `SELECT audit_log.id, audit_log.action, audit_log.detail, audit_log.ip, audit_log.user_agent AS userAgent, audit_log.created_at AS createdAt, users.name AS actor
+     FROM audit_log LEFT JOIN users ON users.id = audit_log.actor_id
+     WHERE audit_log.tenant_id = ? AND (audit_log.action LIKE 'mfa.%' OR audit_log.action LIKE 'session.%')
+       AND audit_log.created_at >= datetime('now', ?)
+     ORDER BY audit_log.id DESC LIMIT ?`,
+    [assertTenant(tenantId), `-${SECURITY_EVENT_DAYS} days`, Math.min(Math.max(Number(limit) || 200, 1), 500)]
+  );
+}
+
+// All companies (system context). Returns how many lines were removed.
+async function purgeSecurityEvents() {
+  const params = [`-${SECURITY_EVENT_DAYS} days`];
+  const count = Number((await get(`SELECT COUNT(*) AS total FROM audit_log WHERE ${SECURITY_EVENT_FILTER} AND created_at < datetime('now', ?)`, params))?.total) || 0;
+  if (count) await run(`DELETE FROM audit_log WHERE ${SECURITY_EVENT_FILTER} AND created_at < datetime('now', ?)`, params);
+  return count;
 }
 
 async function listAudit(tenantId, { limit = 200 } = {}) {
@@ -5590,6 +5625,8 @@ module.exports = {
   getRetention,
   saveRetention,
   runRetention,
+  listSecurityEvents,
+  purgeSecurityEvents,
   listRetentionDueTenants,
   getCompliance,
   saveCompliance,

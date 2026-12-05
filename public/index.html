@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="legs.css" />
     <link rel="stylesheet" href="trips.css" />
     <link rel="stylesheet" href="inventory.css" />
+    <link rel="stylesheet" href="invoices.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   </head>
   <body>
@@ -161,6 +162,7 @@
             <a href="#/trips" data-nav="trips"><svg class="ico"><use href="#i-box" /></svg>Trips</a>
             <a href="#/tracking" data-nav="tracking"><svg class="ico"><use href="#i-target" /></svg>Tracking</a>
             <a href="#/inventory" data-nav="inventory" data-module="inventory"><svg class="ico"><use href="#i-box" /></svg>Inventory</a>
+            <a href="#/invoices" data-nav="invoices"><svg class="ico"><use href="#i-doc" /></svg>Invoices</a>
             <a href="#/quotes" data-nav="quotes"><svg class="ico"><use href="#i-doc" /></svg>Quotes</a>
             <a href="#/shipments?status=Pending%20Approval" data-nav="approvals"><svg class="ico"><use href="#i-check-square" /></svg>Approvals <span class="nav-badge hidden" id="navApprovalsBadge">0</span></a>
             <a href="#/inbox" data-nav="inbox"><svg class="ico"><use href="#i-bell" /></svg>Inbox &amp; tasks <span class="nav-badge hidden" id="navInboxBadge">0</span></a>
@@ -384,6 +386,17 @@
               </div>
             </div>
             <div class="view-body" id="inventoryView"></div>
+          </div>
+
+          <!-- ===== Invoices ===== -->
+          <div class="view hidden" data-view="invoices">
+            <div class="board-head">
+              <div>
+                <h2 class="head-label">Invoices</h2>
+                <div class="head-sub">Drafts, approved, sent and cancelled invoices with a PDF. Totals are calculated by the server. This is a commercial invoice, not an official electronic tax invoice.</div>
+              </div>
+            </div>
+            <div class="view-body" id="invoicesView"></div>
           </div>
 
           <!-- ===== Quotes ===== -->
@@ -1071,6 +1084,7 @@
     <script src="agent-actions.js"></script>
     <script src="trips.js"></script>
     <script src="inventory.js"></script>
+    <script src="invoices.js"></script>
     <!-- React pages (#/shipments, #/command). A small same-origin module; React itself loads only on those pages. -->
     <script type="module" src="app/veyra-react.js"></script>
   </body>

@@ -1,0 +1,39 @@
+/* Invoice screens (list, editor, detail). Uses the app's own colours; tables scroll inside their box on a phone, the page never does. */
+.inv2-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.inv2-tabs, .inv2-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.inv2-body { display: grid; gap: 14px; min-width: 0; }
+.inv2-table-wrap { max-width: 100%; overflow-x: auto; }
+.inv2-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.inv2-table th, .inv2-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.inv2-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inv2-row { cursor: pointer; }
+.inv2-row:hover td, .inv2-row:focus td { background: rgba(37, 99, 255, .06); }
+.inv2-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
+.inv2-draft { color: #64748b; }
+.inv2-approved { color: #2563ff; border-color: #2563ff; }
+.inv2-sent { color: #0f9d8a; border-color: #0f9d8a; }
+.inv2-cancelled { color: #dc2626; }
+.inv2-form, .inv2-send, .inv2-cancel { display: grid; gap: 10px; max-width: 760px; margin-top: 14px; }
+.inv2-lines { display: grid; gap: 6px; min-width: 0; }
+.inv2-line { display: grid; grid-template-columns: minmax(0, 3fr) repeat(4, minmax(0, 1fr)) auto; gap: 6px; align-items: center; }
+.inv2-line-head { font-size: 12px; color: var(--muted, inherit); }
+.inv2-line input { min-width: 0; width: 100%; }
+@media (max-width: 640px) {
+  .inv2-line { grid-template-columns: 1fr 1fr; }
+  .inv2-line > :first-child { grid-column: 1 / -1; }
+  .inv2-line-head { display: none; }
+}
+.inv2-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.inv2-head h3 { margin: 0; overflow-wrap: anywhere; }
+.inv2-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 14px; }
+.inv2-facts dt { color: var(--muted, inherit); }
+.inv2-facts dd { margin: 0; overflow-wrap: anywhere; }
+.inv2-totals { display: grid; gap: 2px; justify-items: end; margin: 10px 0; }
+.inv2-totals p { margin: 0; }
+.inv2-grand { font-size: 18px; font-weight: 700; }
+.inv2-pdf { display: grid; gap: 8px; margin: 14px 0; }
+.inv2-frame { width: 100%; height: 480px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.inv2-history ul { margin: 6px 0 0; padding-left: 18px; }
+.inv2-cancelled { margin: 10px 0; }
+.inv2-form label, .inv2-send label, .inv2-cancel label { display: grid; gap: 4px; min-width: 0; }
+.inv2-form label input, .inv2-form label textarea, .inv2-form label select, .inv2-send label input, .inv2-send label select, .inv2-cancel label input { width: 100%; min-width: 0; }

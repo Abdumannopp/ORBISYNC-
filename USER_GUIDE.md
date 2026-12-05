@@ -157,6 +157,16 @@ ROUTE, PULSE and SENTINEL work without an AI key: they only look at the history 
 - **Backups.** With the default SQLite file, a copy of the whole database is made every day and the last 7 are kept (with PostgreSQL, the database provider makes the copies, and document files kept in R2 need the bucket's own backup). **Important:** these copies sit on the server disk, so if the disk is lost they are lost too. Download them now and then with "Dashboard → Backups → Download" and keep them elsewhere (computer, cloud). Only the platform owner can do this, because the file holds every company's data.
 - **Activity log.** The administrator sees in "Activity log" who changed accounts, passwords, settings, payments, customer links and backups.
 
+## Two-factor sign-in (extra safety)
+
+Open your name at the top → **Security**.
+
+1. **Set up:** type your password, scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy), type the 6-digit code it shows. If you cannot scan, type the key under the picture into the app.
+2. **Save the 10 backup codes** (Copy or Download). They are shown once. Each works one time, if you lose your phone. Tick "I saved these codes" to finish.
+3. From now on, after your password you type the 6-digit code (or a backup code). Setting it up signs you out on your other devices.
+4. **Signed-in devices:** the same window lists where you are signed in and lets you sign out any of them. If you do not know one, sign out of all others and change your password.
+5. **Administrators:** under *Team* each person shows "2FA on/off". You can reset someone's 2FA (they lost the phone) with your own password, and sign them out everywhere. In *Security* you can require 2FA for the whole company: people without it can still log in, but only to set it up.
+6. **If the only administrator loses the phone and the backup codes**, the person who runs the server uses the recovery steps in docs/RECOVERY.md.
 ## Inventory (warehouse stock)
 
 An administrator switches it on in *Team & settings → Modules → Inventory*. Then **Inventory** appears in the menu.

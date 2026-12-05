@@ -1375,6 +1375,55 @@ const MIGRATIONS = [
     }
   },
   {
+    id: '0021_two_factor_auth',
+    name: 'Two-factor authentication: TOTP secrets, backup codes, company policy, session details',
+    transactional: false,
+    up: async (tx) => {
+      // One row per person. enabled_at is empty while the person is still setting up (the key is not trusted yet).
+      // secret_enc is the TOTP key encrypted with SECRETS_KEY; last_used_step stops one code being used twice.
+      await run(`
+        CREATE TABLE IF NOT EXISTS user_mfa (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id),
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+          secret_enc TEXT NOT NULL,
+          enabled_at TEXT,
+          last_used_step INTEGER,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      // Backup codes: lookup is the public 4-character part, code_hash a bcrypt hash of the secret part.
+      await run(`
+        CREATE TABLE IF NOT EXISTS user_backup_codes (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+          lookup TEXT NOT NULL,
+          code_hash TEXT NOT NULL,
+          used_at TEXT,
+          created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_backup_codes_lookup ON user_backup_codes (user_id, lookup)');
+      // Company policy: everyone in the company must use two-factor authentication.
+      await ensureColumns('tenants', [['require_mfa', 'INTEGER NOT NULL DEFAULT 0']]);
+      // What a person sees under "Signed-in devices". Older rows keep NULL here and simply expire.
+      await ensureColumns('auth_sessions', [['public_id', 'TEXT'], ['created_at', 'INTEGER'], ['last_seen_at', 'INTEGER'], ['ip', 'TEXT'], ['user_agent', 'TEXT'], ['mfa', 'INTEGER NOT NULL DEFAULT 0']]);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_sessions_public ON auth_sessions (public_id)');
+      if (isPostgres) {
+        await protectTenantTable(tx, 'user_mfa');
+        await protectTenantTable(tx, 'user_backup_codes');
+      }
+    },
+    down: async () => {
+      // Reverting removes everyone's two-factor setup: people go back to password-only sign-in. Take a backup first.
+      await run('DROP INDEX IF EXISTS idx_auth_sessions_public');
+      for (const column of ['mfa', 'user_agent', 'ip', 'last_seen_at', 'created_at', 'public_id']) await run(`ALTER TABLE auth_sessions DROP COLUMN ${column}`);
+      await run('ALTER TABLE tenants DROP COLUMN require_mfa');
+      await run('DROP TABLE IF EXISTS user_backup_codes');
+      await run('DROP TABLE IF EXISTS user_mfa');
+    }
+  },
+  {
     id: '0022_warehouse_inventory',
     name: 'Warehouses, locations, products, stock levels and the stock movement history',
     transactional: false,
@@ -1765,8 +1814,47 @@ async function findUserByEmail(email) {
   return get('SELECT * FROM users WHERE email = ?', [email]);
 }
 
-async function createAuthSession(jti, expiresAt, userId = null) {
-  await run('INSERT INTO auth_sessions (jti, expires_at, user_id) VALUES (?, ?, ?)', [jti, expiresAt, userId]);
+// meta: { ip, userAgent, mfa } shown under "Signed-in devices". Expired sessions are removed here, so the table does not
+// grow while the server runs (it used to be cleaned only at start).
+async function createAuthSession(jti, expiresAt, userId = null, meta = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  await run(
+    'INSERT INTO auth_sessions (jti, expires_at, user_id, public_id, created_at, last_seen_at, ip, user_agent, mfa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [jti, expiresAt, userId, crypto.randomBytes(12).toString('base64url'), now, now, meta.ip ? String(meta.ip).slice(0, 64) : null, meta.userAgent ? String(meta.userAgent).slice(0, 200) : null, meta.mfa ? 1 : 0]
+  );
+  await run('DELETE FROM auth_sessions WHERE expires_at <= ?', [now - 86400]);
+}
+
+// Remembers when a session was last used, at most once every 5 minutes per session.
+async function touchAuthSession(jti) {
+  const now = Math.floor(Date.now() / 1000);
+  await run('UPDATE auth_sessions SET last_seen_at = ? WHERE jti = ? AND (last_seen_at IS NULL OR last_seen_at < ?)', [now, jti, now - 300]);
+}
+
+// A person's live sessions (not revoked, not expired), newest first. Rows from before this feature have no public_id.
+async function listAuthSessions(userId) {
+  return all(
+    `SELECT public_id AS id, jti, created_at AS createdAt, last_seen_at AS lastSeenAt, ip, user_agent AS userAgent, mfa
+     FROM auth_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? AND public_id IS NOT NULL ORDER BY created_at DESC`,
+    [Number(userId), Math.floor(Date.now() / 1000)]
+  );
+}
+
+// Signs out one session of this person. Returns false when there is no such live session.
+async function revokeSessionByPublicId(userId, publicId) {
+  const result = await run(
+    'UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND public_id = ? AND revoked_at IS NULL AND expires_at > ?',
+    [Math.floor(Date.now() / 1000), Number(userId), String(publicId), Math.floor(Date.now() / 1000)]
+  );
+  return result.changes === 1;
+}
+
+// Signs the person out everywhere except the session in keepJti (when given).
+async function revokeUserSessionsExcept(userId, keepJti, queryRun = run) {
+  await queryRun(
+    'UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND jti <> ?',
+    [Math.floor(Date.now() / 1000), Number(userId), String(keepJti || '')]
+  );
 }
 
 async function revokeUserSessions(userId, queryRun = run) {
@@ -1856,7 +1944,8 @@ async function findUserById(id) {
     `SELECT users.id, users.name, users.email, users.role, users.disabled_at AS disabledAt, users.tenant_id AS tenantId,
        users.is_platform_admin AS isPlatformAdmin, tenants.name AS tenantName,
        tenants.currency AS tenantCurrency, tenants.weight_unit AS tenantWeightUnit,
-       tenants.timezone AS tenantTimeZone, tenants.locale AS tenantLocale
+       tenants.timezone AS tenantTimeZone, tenants.locale AS tenantLocale, tenants.require_mfa AS requireMfa,
+       (SELECT enabled_at FROM user_mfa WHERE user_mfa.user_id = users.id) AS mfaEnabledAt
      FROM users JOIN tenants ON tenants.id = users.tenant_id WHERE users.id = ?`,
     [Number(id)]
   );
@@ -1950,8 +2039,11 @@ async function createUser({ name, email, password, role = 'operator', tenantId }
 }
 
 async function listUsers(tenantId) {
-  const rows = await all('SELECT id, name, email, role, disabled_at FROM users WHERE tenant_id = ? ORDER BY id', [assertTenant(tenantId)]);
-  return rows.map((row) => ({ id: row.id, name: row.name, email: row.email, role: row.role, active: !row.disabled_at }));
+  const rows = await all(
+    'SELECT id, name, email, role, disabled_at, (SELECT 1 FROM user_mfa WHERE user_mfa.user_id = users.id AND user_mfa.enabled_at IS NOT NULL) AS mfa FROM users WHERE tenant_id = ? ORDER BY id',
+    [assertTenant(tenantId)]
+  );
+  return rows.map((row) => ({ id: row.id, name: row.name, email: row.email, role: row.role, active: !row.disabled_at, twoFactor: Boolean(row.mfa) }));
 }
 
 /* ---------------- shipments ---------------- */
@@ -5431,6 +5523,10 @@ module.exports = {
   createUser,
   listUsers,
   createAuthSession,
+  touchAuthSession,
+  listAuthSessions,
+  revokeSessionByPublicId,
+  revokeUserSessionsExcept,
   isAuthSessionActive,
   revokeAuthSession,
   revokeUserSessions,

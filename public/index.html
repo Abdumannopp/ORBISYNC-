@@ -15,6 +15,7 @@
     <script src="theme.js"></script>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="security.css">
     <link rel="stylesheet" href="legs.css" />
     <link rel="stylesheet" href="trips.css" />
     <link rel="stylesheet" href="inventory.css" />
@@ -218,6 +219,7 @@
                     </div>
                   </div>
                   <button type="button" role="menuitem" id="userMenuPassword">Change password</button>
+                  <button type="button" role="menuitem" id="userMenuSecurity">Security</button>
                   <a role="menuitem" href="#/settings" id="userMenuSettings" class="hidden">Team &amp; settings</a>
                   <button type="button" role="menuitem" id="userMenuLogout">Log out</button>
                 </div>
@@ -891,6 +893,13 @@
       </section>
     </div>
 
+    <div class="shipment-modal hidden" id="securityModal" aria-modal="true" role="dialog" aria-labelledby="securityTitle">
+      <div class="modal-card shipment-form security-card" id="securityCard">
+        <button class="modal-close" id="closeSecurity" type="button" aria-label="Close">×</button>
+        <div id="securityBody"><p class="muted">Loading…</p></div>
+      </div>
+    </div>
+
     <div class="shipment-modal hidden" id="passwordModal" aria-modal="true" role="dialog" aria-labelledby="passwordModalTitle">
       <form class="modal-card shipment-form" id="passwordForm" autocomplete="off">
         <button class="modal-close" id="closePassword" type="button" aria-label="Close">×</button>
@@ -1000,11 +1009,17 @@
             <label for="authPassword">Password</label>
             <input id="authPassword" type="password" placeholder="••••••••" required />
           </div>
+          <div class="auth-field hidden" id="authCodeField">
+            <label for="authCode">Authentication code</label>
+            <input id="authCode" type="text" inputmode="text" autocomplete="one-time-code" maxlength="20" placeholder="123456 or a backup code" />
+            <small class="muted">Open your authenticator app and type the 6-digit code. Lost your phone? Use one of your backup codes.</small>
+          </div>
           <div class="auth-field name-field" id="authInviteField">
             <label for="authInviteCode">Invite code</label>
             <input id="authInviteCode" type="text" autocomplete="off" placeholder="From your administrator" />
           </div>
           <button type="submit" class="btn btn-primary full">Sign in</button>
+          <button type="button" class="btn btn-ghost full hidden" id="authCodeBack">Use a different account</button>
         </form>
         <div class="auth-toggle" id="authToggle">
           <span id="authToggleLabel">Need an account?</span>
@@ -1051,6 +1066,7 @@
     <script src="coldchain.js"></script>
     <script src="compliance.js"></script>
     <script src="retention.js"></script>
+    <script src="security.js"></script>
     <script src="ai-consent.js"></script>
     <script src="agent-actions.js"></script>
     <script src="trips.js"></script>

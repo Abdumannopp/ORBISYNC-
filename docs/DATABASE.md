@@ -92,6 +92,7 @@ npm run migrate -- down 1
 | `0019_tracking_events` | Container tracking: provider connections (encrypted secrets, hashed webhook key), raw payloads, canonical events; external-OCR consent on companies | Only while `tracking_events` is empty |
 | `0020_paddle_events` | Paddle webhook events received (`event_id` primary key, outcome): each event is handled once; row level security on PostgreSQL | Yes |
 | `0021_two_factor_auth` | Two-factor authentication: `user_mfa` (encrypted key, last used step), `user_backup_codes` (hashed, single use), `tenants.require_mfa`, and session details on `auth_sessions` (public id, IP, device, last use, 2FA flag); row level security on both new tables | Yes (removes everyone's 2FA setup) |
+| `0022_warehouse_inventory` | Inventory: `warehouses`, `warehouse_locations` (zones and bins), `products` (SKU and barcode unique per company), `stock_levels` (current quantity per product and location), `stock_movements` (history, only added to; idempotency key unique per company); row level security on all five | Yes (removes all inventory data: back up first) |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.

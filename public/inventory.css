@@ -1,0 +1,22 @@
+/* Inventory screens. Uses the app's own colours; tables scroll inside their box on a phone, the page never does. */
+.inv-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.inv-body { display: grid; gap: 14px; min-width: 0; }
+.inv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inv-row > input, .inv-row > select { flex: 1 1 160px; min-width: 0; }
+.inv-table-wrap { max-width: 100%; overflow-x: auto; }
+.inv-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.inv-table th, .inv-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.inv-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.inv-table tr.inv-low td, .inv-table tr.inv-negative td { color: #d97706; }
+.inv-alert { padding: 10px 12px; border: 1px solid #d97706; border-radius: 10px; background: rgba(217, 119, 6, .1); }
+.inv-alert ul { margin: 6px 0 0; padding-left: 18px; }
+.inv-form { display: grid; gap: 10px; max-width: 640px; }
+.inv-fieldset { display: grid; gap: 6px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.inv-fieldset[hidden], .inv-check[hidden] { display: none; }
+.inv-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.inv-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.inv-locations { margin: 0; padding-left: 18px; color: var(--muted, inherit); }
+.inv-empty { margin: 8px 0; }
+.inv-scan { display: grid; gap: 4px; max-width: 640px; }
+.inv-camera { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; gap: 12px; padding: 16px; background: rgba(0, 0, 0, .85); }
+.inv-video { width: min(480px, 100%); border-radius: 12px; }

@@ -167,6 +167,16 @@ Open your name at the top → **Security**.
 4. **Signed-in devices:** the same window lists where you are signed in and lets you sign out any of them. If you do not know one, sign out of all others and change your password.
 5. **Administrators:** under *Team* each person shows "2FA on/off". You can reset someone's 2FA (they lost the phone) with your own password, and sign them out everywhere. In *Security* you can require 2FA for the whole company: people without it can still log in, but only to set it up.
 6. **If the only administrator loses the phone and the backup codes**, the person who runs the server uses the recovery steps in docs/RECOVERY.md.
+## Inventory (warehouse stock)
+
+An administrator switches it on in *Team & settings → Modules → Inventory*. Then **Inventory** appears in the menu.
+
+1. **Warehouses:** add a warehouse (code and name). It gets a *MAIN* area; add zones and bins (e.g. `A-01-02`) when you need them.
+2. **Products:** SKU, name, optional barcode and a *low-stock level* (you get a warning when the total falls to it).
+3. **Move stock:** *Stock in* (goods arrive), *Stock out* (goods leave), *Transfer* (between bins or warehouses). Scan a barcode or a bin code with the camera (on phones that support it), a USB scanner, or type it. You can write the load number (SHP-12) to link it to a shipment.
+4. **Stock count** (administrators): type what you counted; the difference is recorded with your reason.
+5. Stock never goes below zero by mistake. Only an administrator can allow it, on purpose. Pressing *Save* twice saves once.
+6. **Stock** shows what is where, low-stock warnings and a CSV download. **History** shows every change: who, when, how much.
 
 ## Quotes & Pricing
 

@@ -227,9 +227,9 @@ const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), BCRYP
 
 const ROLE_PERMISSIONS = {
   admin: ['*'],
-  operations: ['shipments:finance', 'analytics:read', 'dashboard:read', 'carriers:read', 'carriers:write', 'shipments:read', 'shipments:create', 'shipments:status', 'shipments:dispatch', 'shipments:track', 'shipments:message', 'shipments:document', 'users:read'],
+  operations: ['inventory:read', 'inventory:write', 'shipments:finance', 'analytics:read', 'dashboard:read', 'carriers:read', 'carriers:write', 'shipments:read', 'shipments:create', 'shipments:status', 'shipments:dispatch', 'shipments:track', 'shipments:message', 'shipments:document', 'users:read'],
   // Dispatchers log where the truck is ("check calls") and message drivers, but cannot book or change status.
-  operator: ['dashboard:read', 'carriers:read', 'shipments:read', 'shipments:create', 'shipments:track', 'shipments:message', 'shipments:document']
+  operator: ['inventory:read', 'dashboard:read', 'carriers:read', 'shipments:read', 'shipments:create', 'shipments:track', 'shipments:message', 'shipments:document']
 };
 
 const app = express();
@@ -379,7 +379,7 @@ app.use((req, res, next) => {
   // Paddle's checkout (only when it is configured) runs in a frame from Paddle and may open a PayPal window.
   const paddleOn = paddle.enabled();
   const paddleFrames = 'https://buy.paddle.com https://sandbox-buy.paddle.com';
-  res.setHeader('Permissions-Policy', `camera=(), microphone=(), geolocation=(), payment=(${paddleOn ? `self "https://buy.paddle.com" "https://sandbox-buy.paddle.com"` : ''})`);
+  res.setHeader('Permissions-Policy', `camera=(self), microphone=(), geolocation=(), payment=(${paddleOn ? `self "https://buy.paddle.com" "https://sandbox-buy.paddle.com"` : ''})`);
   res.setHeader('Cross-Origin-Opener-Policy', paddleOn ? 'same-origin-allow-popups' : 'same-origin');
   // Defence in depth against XSS: only same-origin scripts, no inline <script>, no framing.
   res.setHeader('Content-Security-Policy', [
@@ -3664,6 +3664,8 @@ app.get('/api/me', authMiddleware, async (req, res) => {
 });
 
 require('./lib/mfa-routes').register(app, { authMiddleware, requirePermission, passwordLimiter, audit, sendError, getClientIp, getUserPasswordHash });
+// Warehouse inventory (stock in/out/transfer/count, catalogue, reports): lib/inventory-routes.js.
+require('./lib/inventory-routes').register(app, { authMiddleware, requirePermission, requireModule, hasPermission, audit, sendError });
 
 app.get('/api/admin/users', authMiddleware, requirePermission('users:read'), async (req, res) => {
   try {

@@ -28,6 +28,17 @@ order to delivery is in [USER_GUIDE.md](../USER_GUIDE.md).
 - Administrators (`users:write`): `POST /api/admin/users/:id/mfa/reset {currentPassword}` (not on yourself, same company; a platform owner only by a platform owner), `GET /api/admin/users/:id/sessions`, `POST /api/admin/users/:id/sessions/revoke`.
 - `GET/PUT /api/settings/security {requireMfa}` (`settings:write`): the company rule; switching on needs the administrator's own 2FA (`MFA_ADMIN_FIRST`, 409).
 - When a person must have 2FA and has not set it up, every other endpoint answers `403 MFA_SETUP_REQUIRED`; `/api/me`, `/api/me/password` and `/api/me/mfa/*` stay open. `GET /api/me` returns `user.mfa {enabled, required, companyRequires, setupRequired}`.
+## Inventory (module `inventory`)
+
+Permissions: `inventory:read` (all roles), `inventory:write` (operations, admin), `inventory:adjust` (admin only: stock counts and stock below zero).
+
+- `GET/POST /api/inventory/warehouses`, `PATCH /api/inventory/warehouses/:id` (`name`, `address`, `active`). A new warehouse gets a `MAIN` location.
+- `GET/POST /api/inventory/warehouses/:id/locations` (`kind` zone|bin, `code`, `name`, `parentId` = a zone of the same warehouse).
+- `GET/POST /api/inventory/products` (`sku`, `name`, `barcode`, `unit`, `lowStockThreshold`; `?q=` search), `PATCH /api/inventory/products/:id` (also `active`).
+- `GET /api/inventory/lookup?code=`: a scanned code → `{ product, locations }` (barcode or SKU; location code).
+- `POST /api/inventory/movements` with header `Idempotency-Key` (8-100 characters; the same key and body again → `200 {duplicate:true}` and nothing changes twice; the same key with another body → `409 IDEMPOTENCY_KEY_REUSED`). Body: `kind` in|out|transfer|adjust, `productId`, `quantity` (whole number ≥ 1), `toLocationId` / `fromLocationId`, for `adjust` `locationId` + `countedQuantity` + `reason`; optional `reason`, `reference`, `shipmentId` (`SHP-12` or 12), `allowNegative` (needs `inventory:adjust`). Not enough stock → `409 INSUFFICIENT_STOCK`. Answers `movement` and the `product` with `onHand` and `low`.
+- `GET /api/inventory/movements?productId=&warehouseId=&shipmentId=&kind=&limit=&before=`: history, newest first (`next` is the cursor for older ones).
+- `GET /api/inventory/low-stock`; `GET /api/inventory/report?warehouseId=&format=csv`.
 
 ## AI agents and integrations
 

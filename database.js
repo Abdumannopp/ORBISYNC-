@@ -1422,6 +1422,84 @@ const MIGRATIONS = [
       await run('DROP TABLE IF EXISTS user_backup_codes');
       await run('DROP TABLE IF EXISTS user_mfa');
     }
+  },
+  {
+    id: '0022_warehouse_inventory',
+    name: 'Warehouses, locations, products, stock levels and the stock movement history',
+    transactional: false,
+    up: async (tx) => {
+      // Stock lives at a location (a zone or a bin) of a warehouse. stock_levels holds the current quantity, changed
+      // only by conditional updates so it can never go below zero by accident; stock_movements is the history and is
+      // only ever added to. idempotency_key makes a repeated request (double click, retry) a no-op.
+      await run(`CREATE TABLE IF NOT EXISTS warehouses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        code TEXT NOT NULL,
+        name TEXT NOT NULL,
+        address TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_warehouses_code ON warehouses (tenant_id, code)');
+      await run(`CREATE TABLE IF NOT EXISTS warehouse_locations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+        parent_id INTEGER REFERENCES warehouse_locations(id),
+        kind TEXT NOT NULL DEFAULT 'bin',
+        code TEXT NOT NULL,
+        name TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_wh_locations_code ON warehouse_locations (tenant_id, warehouse_id, code)');
+      await run(`CREATE TABLE IF NOT EXISTS products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        sku TEXT NOT NULL,
+        name TEXT NOT NULL,
+        barcode TEXT,
+        unit TEXT NOT NULL DEFAULT 'pcs',
+        low_stock_threshold INTEGER,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_products_sku ON products (tenant_id, sku)');
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode ON products (tenant_id, barcode) WHERE barcode IS NOT NULL');
+      await run(`CREATE TABLE IF NOT EXISTS stock_levels (
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        product_id INTEGER NOT NULL REFERENCES products(id),
+        location_id INTEGER NOT NULL REFERENCES warehouse_locations(id),
+        quantity INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (product_id, location_id)
+      )`);
+      await run('CREATE INDEX IF NOT EXISTS idx_stock_levels_tenant ON stock_levels (tenant_id, location_id)');
+      await run(`CREATE TABLE IF NOT EXISTS stock_movements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        kind TEXT NOT NULL,
+        product_id INTEGER NOT NULL REFERENCES products(id),
+        from_location_id INTEGER REFERENCES warehouse_locations(id),
+        to_location_id INTEGER REFERENCES warehouse_locations(id),
+        quantity INTEGER NOT NULL,
+        reason TEXT,
+        reference TEXT,
+        shipment_id INTEGER REFERENCES shipments(id),
+        idempotency_key TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        actor_id INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_movements_key ON stock_movements (tenant_id, idempotency_key)');
+      await run('CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements (tenant_id, product_id, id)');
+      await run('CREATE INDEX IF NOT EXISTS idx_stock_movements_shipment ON stock_movements (tenant_id, shipment_id)');
+      if (isPostgres) {
+        for (const table of ['warehouses', 'warehouse_locations', 'products', 'stock_levels', 'stock_movements']) await protectTenantTable(tx, table);
+      }
+    },
+    down: async () => {
+      for (const table of ['stock_movements', 'stock_levels', 'products', 'warehouse_locations', 'warehouses']) await run(`DROP TABLE IF EXISTS ${table}`);
+    }
   }
 ];
 
@@ -5275,6 +5353,7 @@ module.exports = {
   migrationRunner,
   db,
   sql: { run, get, all }, // context-aware statements, for scripts and tests
+  withTransaction, // one transaction on the current company context (inventory movements)
   DB_PATH,
   getUserPasswordHash,
   setUserPassword,

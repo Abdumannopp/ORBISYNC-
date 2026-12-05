@@ -335,6 +335,12 @@ Migration 0021 adds `user_mfa`, `user_backup_codes`, `tenants.require_mfa` and n
 - Behind a proxy, make sure the client address is correct (`TRUST_PROXY`), because it is stored with each session and used for rate limits.
 - Optional: `MFA_LOGIN_RATE_LIMIT_MAX` (default 30 code attempts per 15 minutes per address).
 - Break-glass: `npm run mfa:reset -- --email <person>`; see [docs/RECOVERY.md](docs/RECOVERY.md).
+### Inventory (warehouse stock)
+
+Migration 0022 adds the inventory tables (`warehouses`, `warehouse_locations`, `products`, `stock_levels`, `stock_movements`). **Take a backup before deploying.** It is reversible, but rolling back deletes all inventory data entered since.
+
+- The module is off for companies that chose their modules; an administrator switches it on. (Older companies that never chose see every module, including this one.)
+- The browser may now ask for the **camera** on our own pages (`Permissions-Policy: camera=(self)`), only when someone presses *Scan with camera*. Other sites still cannot use it.
 
 ### Document storage key
 

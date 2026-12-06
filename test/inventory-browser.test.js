@@ -83,9 +83,30 @@ test('browser: inventory screens work on a phone', { skip: !chromium && 'Playwri
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 0, `no sideways page scroll on a phone (overflow ${overflow})`);
 
+    // Reserve 5 of the 12 pieces, then ship them: the reservation list and the stock numbers follow.
+    await page.click(`${view} button[role="tab"]:has-text("Reservations")`);
+    const rForm = page.locator(`${view} form.inv-form`);
+    await rForm.locator('select[name="productId"]').selectOption({ index: 1 });
+    await rForm.locator('select').nth(1).selectOption({ label: 'TAS1 · Tashkent' });
+    await page.waitForSelector(`${view} select[name="locationId"] option:has-text("MAIN")`, { state: 'attached' });
+    await rForm.locator('select[name="locationId"]').selectOption({ index: 1 });
+    await rForm.locator('input[name="quantity"]').fill('5');
+    await rForm.locator('input[name="reference"]').fill('Order 15');
+    await rForm.locator('button[type="submit"]').click();
+    await page.waitForSelector(`${view} td:has-text("Order 15")`);
+    await page.click(`${view} button[role="tab"]:has-text("Stock")`);
+    await page.waitForSelector(`${view} td:has-text("12 pcs")`);
+    assert.equal(await page.locator(`${view} tbody tr td.num`).nth(1).innerText(), '5', 'reserved');
+    assert.equal(await page.locator(`${view} tbody tr td.num`).nth(2).innerText(), '7', 'available');
+    await page.click(`${view} button[role="tab"]:has-text("Reservations")`);
+    await page.click(`${view} button:has-text("Ship")`);
+    await page.waitForSelector(`${view} p:has-text("No reservations here.")`);
+    await page.click(`${view} button[role="tab"]:has-text("Stock")`);
+    await page.waitForSelector(`${view} td:has-text("7 pcs")`);
+
     await page.click(`${view} button[role="tab"]:has-text("History")`);
     await page.waitForSelector(`${view} td:has-text("Stock in")`);
-    assert.equal(await page.locator(`${view} tbody tr`).count(), 1, 'the refused stock-out left no trace');
+    assert.equal(await page.locator(`${view} tbody tr`).count(), 2, 'stock in and the shipped reservation; the refused stock-out left no trace');
     assert.deepEqual(errors, [], 'no page errors or CSP violations');
   } finally {
     if (browser) await browser.close();

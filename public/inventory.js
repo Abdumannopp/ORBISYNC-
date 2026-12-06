@@ -218,16 +218,19 @@
   /* ---------- products ---------- */
   async function renderProducts(body) {
     const list = state.products.length ? h('table', { class: 'inv-table' }, [
-      h('thead', {}, h('tr', {}, ['SKU', 'Name', 'Barcode', 'On hand', 'Low level', ''].map((t) => h('th', { text: t })))),
+      h('thead', {}, h('tr', {}, ['SKU', 'Name', 'Barcode', 'On hand', 'Low level', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, state.products.map((p) => h('tr', { class: p.low ? 'inv-low' : '' }, [
         h('td', { text: p.sku }), h('td', { text: p.active ? p.name : `${p.name} (archived)` }), h('td', { text: p.barcode || '—' }),
         h('td', { class: 'num', text: `${p.onHand} ${p.unit}` }), h('td', { class: 'num', text: p.lowStockThreshold ?? '—' }),
+        h('td', {}, h('a', { class: 'btn btn-ghost small', href: `/api/inventory/labels?type=product&ids=${p.id}`, target: '_blank', rel: 'noopener' }, 'Label')),
         h('td', {}, can('inventory:write') ? h('button', { class: 'btn btn-ghost small', type: 'button', onclick: async () => {
           try { await api('PATCH', `/api/inventory/products/${p.id}`, { active: !p.active }); render(); } catch (error) { notify(error.message, 'error'); }
         } }, p.active ? 'Archive' : 'Restore') : null)
       ])))
     ]) : empty('No products yet.');
+    const active = state.products.filter((p) => p.active).slice(0, 100).map((p) => p.id).join(',');
     const parts = [h('div', { class: 'inv-table-wrap' }, list)];
+    if (active) parts.unshift(h('div', { class: 'inv-row' }, h('a', { class: 'btn btn-ghost small', href: `/api/inventory/labels?type=product&ids=${active}`, target: '_blank', rel: 'noopener' }, 'Print labels (QR + barcode)')));
     if (can('inventory:write')) {
       const inputs = { sku: h('input', { name: 'sku', required: true, maxlength: '40' }), name: h('input', { name: 'name', required: true, maxlength: '200' }), barcode: h('input', { name: 'barcode', maxlength: '64' }), unit: h('input', { name: 'unit', maxlength: '20', placeholder: 'pcs' }), lowStockThreshold: h('input', { name: 'lowStockThreshold', type: 'number', min: '0', step: '1' }) };
       const note = message();
@@ -253,6 +256,7 @@
       const card = h('div', { class: 'inv-card' }, [
         h('div', { class: 'inv-row' }, [h('strong', { text: `${w.code} · ${w.name}${w.active ? '' : ' (closed)'}` }), h('span', { class: 'muted', text: `${w.units} units in ${w.locations} location${w.locations === 1 ? '' : 's'}` })]),
         w.address ? h('p', { class: 'muted', text: w.address }) : null,
+        h('a', { class: 'btn btn-ghost small', href: `/api/inventory/labels?type=location&warehouseId=${w.id}`, target: '_blank', rel: 'noopener' }, 'Print location labels'),
         h('ul', { class: 'inv-locations' }, locations.map((l) => h('li', { text: `${l.kind === 'zone' ? 'Zone' : 'Bin'} ${l.code}${l.name ? ` · ${l.name}` : ''} — ${l.units}` })))
       ]);
       if (can('inventory:write')) {

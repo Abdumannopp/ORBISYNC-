@@ -49,7 +49,7 @@ test('verifyTotp refuses anything that is not six digits', () => {
 
 test('the otpauth link carries the key, the issuer and the standard settings', () => {
   const url = totp.otpauthUrl({ secret: 'JBSWY3DPEHPK3PXP', account: 'a+b@example.com' });
-  assert.match(url, /^otpauth:\/\/totp\/Veyra:a%2Bb%40example\.com\?secret=JBSWY3DPEHPK3PXP&issuer=Veyra&algorithm=SHA1&digits=6&period=30$/);
+  assert.match(url, /^otpauth:\/\/totp\/Orbisync:a%2Bb%40example\.com\?secret=JBSWY3DPEHPK3PXP&issuer=Orbisync&algorithm=SHA1&digits=6&period=30$/);
 });
 
 test('backup codes: 4 lookup + 10 secret characters from an alphabet without look-alikes; parsing is forgiving but strict', () => {
@@ -90,8 +90,8 @@ test('QR: structure is right (size, finder patterns, timing pattern, dark module
   for (let i = 8; i < 13; i += 1) { assert.equal(small[6][i], i % 2 === 0); assert.equal(small[i][6], i % 2 === 0); }
   assert.equal(small[13][8], true, 'the always-dark module');
   assert.equal(fingerprint('HELLO WORLD'), '2d21897bf5a7ac606d02da07bdd5e7f02a8b90097f12404b1f7d764f18ef618c');
-  const link = 'otpauth://totp/Veyra:a%40b.example?secret=JBSWY3DPEHPK3PXP&issuer=Veyra&algorithm=SHA1&digits=6&period=30';
-  assert.equal(fingerprint(link), '245dfa2a3e9a6c1c4fe1e4265accbdcae3eec81ead1a1d237f287557e408979a');
+  const link = 'otpauth://totp/Orbisync:a%40b.example?secret=JBSWY3DPEHPK3PXP&issuer=Orbisync&algorithm=SHA1&digits=6&period=30';
+  assert.equal(fingerprint(link), '3c16cbe531b60ed315946117de7c053238ca8d56ad74ab8e41eead4658d03d20');
 });
 
 test('QR: sizes grow with the text, 213 bytes is the limit, the SVG is self-contained', () => {

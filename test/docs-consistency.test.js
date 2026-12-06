@@ -100,7 +100,7 @@ test('the README says where data comes from instead of "everything is entered by
   const readme = read('README.md');
   assert.doesNotMatch(readme, /everything is entered by people/i);
   const sources = tableAfter(readme, '## Where the data comes from').map((row) => row[0]);
-  assert.deepEqual(sources.map((cell) => /\*\*(.+?)\*\*/.exec(cell)[1]), ['Typed by people', 'Can arrive automatically', 'Worked out by Veyra']);
+  assert.deepEqual(sources.map((cell) => /\*\*(.+?)\*\*/.exec(cell)[1]), ['Typed by people', 'Can arrive automatically', 'Worked out by Orbisync']);
 });
 
 test('the index describes the design files in the language they are really in', () => {

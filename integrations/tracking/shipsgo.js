@@ -2,7 +2,7 @@
 //
 // Authentication: ShipsGo's webhook signing could NOT be confirmed from its docs while this was written (the docs
 // host was unreachable; see docs/INTEGRATIONS.md). So no signature is assumed: a ShipsGo webhook is accepted only
-// with the company's high-entropy webhook key (the URL VEYRA shows, "?key=..."), which also identifies the company.
+// with the company's high-entropy webhook key (the URL ORBISYNC shows, "?key=..."), which also identifies the company.
 // If ShipsGo signs its webhooks, add the check here before relying on it in production.
 //
 // Payload: the shape below is ASSUMED from ShipsGo's container-tracking API (a container with its movements) and

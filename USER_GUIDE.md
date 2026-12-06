@@ -1,8 +1,8 @@
-# VEYRA — short guide for trucking companies
+# ORBISYNC — short guide for trucking companies
 
-This guide needs no technical knowledge. It explains how to take one load in VEYRA from order to delivery, and how to use the newer features (legs, trips, temperature, warehouse, last mile, customs).
+This guide needs no technical knowledge. It explains how to take one load in ORBISYNC from order to delivery, and how to use the newer features (legs, trips, temperature, warehouse, last mile, customs).
 
-**Good to know first:** you type the prices, numbers and transport details yourself; positions too, unless a GPS provider is connected (Growth plan and up). Order emails and their attachments can arrive by themselves if an email service is connected, but a person always presses Create load. VEYRA is not connected to shipping lines, airlines, railways, couriers, customs or temperature sensors. Which outside services (AI, SMS, email, maps, card payments) are connected, and how far they have been tested, is in `docs/INTEGRATIONS.md`. The list of all documents is in `docs/INDEX.md`.
+**Good to know first:** you type the prices, numbers and transport details yourself; positions too, unless a GPS provider is connected (Growth plan and up). Order emails and their attachments can arrive by themselves if an email service is connected, but a person always presses Create load. ORBISYNC is not connected to shipping lines, airlines, railways, couriers, customs or temperature sensors. Which outside services (AI, SMS, email, maps, card payments) are connected, and how far they have been tested, is in `docs/INTEGRATIONS.md`. The list of all documents is in `docs/INDEX.md`.
 
 ## Roles
 
@@ -38,9 +38,9 @@ If AI is off, not allowed for your company or over its limit, the window says so
 
 ## Modules: keep the menu to what you use
 
-In **Team & settings → Modules** (always in the left menu) an administrator chooses the optional parts of VEYRA: multi-leg loads (with rail, ocean, air, warehouse and last mile), cold chain, customs & dangerous goods, document reading by AI and automations. The core (shipments, tracking, quotes, carriers, inbox, analytics) is always on.
+In **Team & settings → Modules** (always in the left menu) an administrator chooses the optional parts of ORBISYNC: multi-leg loads (with rail, ocean, air, warehouse and last mile), cold chain, customs & dangerous goods, document reading by AI and automations. The core (shipments, tracking, quotes, carriers, inbox, analytics) is always on.
 
-- A new company starts with the core only. A company that used VEYRA before keeps everything on until an administrator switches something off.
+- A new company starts with the core only. A company that used ORBISYNC before keeps everything on until an administrator switches something off.
 - A module that is off disappears from the menu and the load window. Opening its page shows "Module disabled — ask your administrator".
 - Switching off hides; it deletes nothing. Switch it on again and the data is back.
 - Your plan is a separate thing: document reading by AI needs both the module switched on and a plan with AI.
@@ -58,7 +58,7 @@ In the `.env` file:
 - `CURRENCY=USD`: currency (USD, EUR, KZT, UZS …);
 - `MAX_RATE=10000000`: largest allowed price; raise it for currencies with big numbers;
 - `INITIAL_ADMIN_NAME`, `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`: the first admin (password of at least 12 characters).
-- `DATABASE_URL`: use PostgreSQL (recommended for a live server); without it VEYRA keeps its data in one SQLite file (`DATABASE_PATH`). See `docs/DATABASE.md`.
+- `DATABASE_URL`: use PostgreSQL (recommended for a live server); without it ORBISYNC keeps its data in one SQLite file (`DATABASE_PATH`). See `docs/DATABASE.md`.
 - `DOCUMENT_STORAGE`: where uploaded document files are kept: the database (the default) or Cloudflare R2. See `DEPLOYMENT.md`, "Where document files are kept".
 
 Details: `DEPLOYMENT.md`.
@@ -72,8 +72,8 @@ Details: `DEPLOYMENT.md`.
 | **RELAY** | In the load window, "Messages": ready-made text for the driver, carrier or customer, filled from the load. Edit it and press **Send** (SMS/WhatsApp) or **Copy text** and send it from your own phone. | Twilio for automatic sending |
 | **NEXUS** | **Starts the other agents by itself** and leaves the result as a **task** (left menu **Inbox & tasks**). Example: an email arrives, FLOW reads it, you get a "New order" task. A load reaches Sourcing, SCOUT picks carriers, you get a "Book a carrier" task. A truck is booked, message drafts for driver, carrier and customer are ready. A truck is silent for 12 hours, a "Where are you?" draft is ready. | Nothing |
 | **VAULT** | In the load window, **Documents**: upload a CMR or POD (photo or PDF); AI reads it and compares it with the load: weight, plate, loading and unloading place, customer, date. It also reads a **bill of lading, air waybill or rail note** and compares it with the sea, air or rail leg (number, vessel or flight, places, container or wagon numbers, pieces, weight). A mismatch creates a task. Nothing is changed for you. | Google Gemini key |
-| **Email inbox** | A customer emails you, VEYRA receives it, FLOW reads it, and you see a ready order in **Inbox & tasks** and press **Create load**. | An email service (below) |
-| **GPS** | Your GPS provider sends truck positions; VEYRA links them to the load by truck plate. There is also a link to open the position on a map. | A GPS provider |
+| **Email inbox** | A customer emails you, ORBISYNC receives it, FLOW reads it, and you see a ready order in **Inbox & tasks** and press **Create load**. | An email service (below) |
+| **GPS** | Your GPS provider sends truck positions; ORBISYNC links them to the load by truck plate. There is also a link to open the position on a map. | A GPS provider |
 
 **The most important rule (about NEXUS):** NEXUS only **prepares**. It never sends a message, books a truck, creates a load or changes a status by itself. For every outward action you press the button ("Approve & send", "Create load", "Dispatch"). This is deliberate: AI gets no freedom where a mistake is expensive.
 
@@ -96,7 +96,7 @@ I cannot get these keys for you: they are accounts opened in your name. Once you
 2. **SMS / WhatsApp: Twilio (each company uses its own account)**
    - Open an account at twilio.com and note the "Account SID" and "Auth Token".
    - Buy a number for SMS. For WhatsApp, get a WhatsApp sender approved through Twilio (Meta approval is needed and can take a few days).
-   - Dashboard → Integrations → **Connect Twilio** → enter the details. VEYRA first **checks** them with Twilio, then stores them **encrypted** and never shows them again.
+   - Dashboard → Integrations → **Connect Twilio** → enter the details. ORBISYNC first **checks** them with Twilio, then stores them **encrypted** and never shows them again.
    - Important: another company **cannot use** your Twilio account. Every customer company connects its own account and pays for its own messages.
    - Write phone numbers in international format: **+1 555 123 4567**.
    - Set `SECRETS_KEY` (a long random string) on the server and **keep it**: if it changes, saved Twilio details become unreadable and must be entered again.
@@ -136,15 +136,15 @@ ROUTE, PULSE and SENTINEL work without an AI key: they only look at the history 
 
 ## Reading a mailbox, the map and market prices
 
-- **Mailbox (IMAP).** Under "Integrations → Order mailbox" enter the mail server (for example `imap.gmail.com`), user name and password. For Gmail and Outlook an "app password" is needed, not your normal password. VEYRA signs in to check before connecting; the password is stored encrypted and never shown. It then reads new emails every 5 minutes, as if they had arrived at the inbox address (a CMR is added to its load, an order becomes a task). Emails from before connecting are not imported; nothing in the mailbox is changed or marked as read. Private (internal) network addresses are refused for safety.
+- **Mailbox (IMAP).** Under "Integrations → Order mailbox" enter the mail server (for example `imap.gmail.com`), user name and password. For Gmail and Outlook an "app password" is needed, not your normal password. ORBISYNC signs in to check before connecting; the password is stored encrypted and never shown. It then reads new emails every 5 minutes, as if they had arrived at the inbox address (a CMR is added to its load, an order becomes a task). Emails from before connecting are not imported; nothing in the mailbox is changed or marked as read. Private (internal) network addresses are refused for safety.
 - **Changing a file type.** A document card has a type list: if the guess is wrong, pick the right one; for CMR/POD it is read again.
 - **Map (distance, off-route).** OFF by default, because load city names are sent to OpenStreetMap services. To turn it on set `GEO_PROVIDER=osm` on the server. ROUTE then shows road distance and driving time in the load window (and estimates from them when there is no history), and SENTINEL warns when a truck with GPS is more than 60 km (`OFF_ROUTE_KM`) from its route. The public services are for light use; each lane is requested once and then saved.
 - **Market prices.** Under "Integrations → Market prices" enter prices from your broker or load board by hand (one per line: `Origin; Destination; Equipment (optional); Price`). PULSE shows them next to your own history and warns if a price is more than 30% above the market.
 
 ## Gmail/Outlook sign-in, traffic and border waits
 
-- **Gmail / Outlook (no IMAP, no app password).** Under "Integrations → Order mailbox" there are "Connect Gmail" and "Connect Outlook" buttons. Pressing one opens the Google or Microsoft window, you grant access and come back. VEYRA never sees your password: only "read only" access and an encrypted long-lived key are stored. Emails are only read (not deleted, not marked); emails from before connecting are not imported.
-  **Important:** for these buttons to work, the VEYRA owner (you) must register an "app" once with Google Cloud and Microsoft Entra and put `GOOGLE_CLIENT_ID`/`SECRET` and `MICROSOFT_CLIENT_ID`/`SECRET` on the server (steps are in `DEPLOYMENT.md`). Google reviews apps that read other companies' mail, which takes time. Until then IMAP works. Without a key the button is disabled and says why.
+- **Gmail / Outlook (no IMAP, no app password).** Under "Integrations → Order mailbox" there are "Connect Gmail" and "Connect Outlook" buttons. Pressing one opens the Google or Microsoft window, you grant access and come back. ORBISYNC never sees your password: only "read only" access and an encrypted long-lived key are stored. Emails are only read (not deleted, not marked); emails from before connecting are not imported.
+  **Important:** for these buttons to work, the ORBISYNC owner (you) must register an "app" once with Google Cloud and Microsoft Entra and put `GOOGLE_CLIENT_ID`/`SECRET` and `MICROSOFT_CLIENT_ID`/`SECRET` on the server (steps are in `DEPLOYMENT.md`). Google reviews apps that read other companies' mail, which takes time. Until then IMAP works. Without a key the button is disabled and says why.
 - **Traffic on the road.** Needs `TRAFFIC_PROVIDER=tomtom` and a TomTom key (the map must be on too). It is shown only for trucks that are on the road ("Traffic now: 90 min of delay") and cached for 30 minutes. For a trip a week away today's traffic is not used, since it says nothing about then.
 - **Border waits.** There is no free open source for live border queues, so under "Integrations → Border waiting times" you enter the usual wait in hours per border yourself (`UZ; KZ; 6`). Place names must end with the country code ("Tashkent, UZ"). ROUTE adds this wait only when you have no history on the lane yet (trips in your history already include it).
 
@@ -192,7 +192,7 @@ An administrator switches it on in *Team & settings → Modules → Inventory*. 
 "AI Command Center" in the side menu. One page shows:
 
 - **AI agents**: the eight agents and whether each is on.
-- **Veyra AI**: quick buttons: Plan (route), Price (quote), Read (read an order), Approve (approve work), Watch (loads at risk), Analyze (analytics).
+- **Orbisync AI**: quick buttons: Plan (route), Price (quote), Read (read an order), Approve (approve work), Watch (loads at risk), Analyze (analytics).
 - **Live operations**: trucks on the road right now, loads waiting for a truck, work waiting for approval and loads at risk.
 - **Automations**: switch on or off what the agents do by themselves (administrator only): reading order emails, booking messages, the "delivered" message, reading documents, price check, asking silent trucks, risk warnings. When one is off, the agent stops preparing that work. Every change is written to the log. Agents never send a message or book a truck by themselves; that is always a person.
 - **AI performance**: work prepared in 30 days, the share reviewed by people, average time to review, AI calls.
@@ -237,7 +237,7 @@ Open the load and look at **Route legs**:
 - **Mark paid** on a delivered leg (or in **Billing → Carriers owed per leg**) records that its carrier was paid. Each leg's carrier is owed for its own leg.
 - NEXUS helps per leg: it drafts the booking message to a leg's carrier, raises a task when a leg has a problem, reminds you which leg is next after a handover, and asks for a position when a leg on the way has been quiet. You still press Send yourself.
 
-You enter all prices, numbers and positions yourself: Veyra is not connected to shipping lines, airlines or rail operators.
+You enter all prices, numbers and positions yourself: Orbisync is not connected to shipping lines, airlines or rail operators.
 
 ## Trips: one truck, several loads (LTL)
 
@@ -251,18 +251,18 @@ Use **Trips** when one truck carries part loads for several customers.
 - Before the truck leaves you can **Take off** a load (it waits for a truck again), add another, or **Take back to planned** / **Cancel trip**.
 - A load on a trip is marked *Trip T-n* in Shipments; its status, truck and position follow the trip, so the usual "Move to" and "Dispatch" controls are hidden for it.
 - The carrier is owed each load's cost share, and you mark them paid load by load in Billing.
-- **Loads that can share one truck**: at the top of Trips (and as a task in Inbox & tasks) Veyra suggests loads on the same lane with pickups within a few days that fit one truck. Press **Plan this trip**, then choose the carrier and the price and book it.
-- When you book a trip, Veyra drafts one message to the carrier with every load listed, one to the driver with the stops, and one to each customer. You read and press Send yourself. If a trip goes quiet or has a problem you get one task for the whole truck.
+- **Loads that can share one truck**: at the top of Trips (and as a task in Inbox & tasks) Orbisync suggests loads on the same lane with pickups within a few days that fit one truck. Press **Plan this trip**, then choose the carrier and the price and book it.
+- When you book a trip, Orbisync drafts one message to the carrier with every load listed, one to the driver with the stops, and one to each customer. You read and press Send yourself. If a trip goes quiet or has a problem you get one task for the whole truck.
 
 ## Sea, air and rail legs: what to enter
 
-When you **Edit** a leg, the fields depend on its mode. VEYRA checks the numbers and refuses a wrong one with the reason (spaces and dashes are removed for you):
+When you **Edit** a leg, the fields depend on its mode. ORBISYNC checks the numbers and refuses a wrong one with the reason (spaces and dashes are removed for you):
 
 - **Ocean:** shipping line, booking no., vessel, voyage, **container no.** (4 letters and 7 digits, with the check digit, for example `CSQU3054383`), container type (for example 40HC, 20RF), seal no., bill of lading, port of loading, port of discharge.
-- **Air:** airline, flight (for example `TK 1234`), **air waybill** (11 digits, for example `235-12345675`), airports as 3-letter codes (`TAS`, `IST`), pieces, gross weight (kg) and volume (m³). VEYRA works out the **chargeable weight** (the larger of the gross weight and the volume weight, rounded up to 0.5 kg) and shows it.
+- **Air:** airline, flight (for example `TK 1234`), **air waybill** (11 digits, for example `235-12345675`), airports as 3-letter codes (`TAS`, `IST`), pieces, gross weight (kg) and volume (m³). ORBISYNC works out the **chargeable weight** (the larger of the gross weight and the volume weight, rounded up to 0.5 kg) and shows it.
 - **Rail:** train no., **wagon no.** (8 or 12 digits with the check digit), consignment note type (CIM, SMGS or CIM/SMGS) and number, terminals, border station.
 
-These are format checks only: VEYRA does not look the numbers up anywhere.
+These are format checks only: ORBISYNC does not look the numbers up anywhere.
 
 ## Late legs
 
@@ -297,12 +297,12 @@ A **last-mile leg** can have many stops (Operations or Admin).
 In the load window, **Customs & dangerous goods** holds what the border and special cargo need (Operations or Admin can save it):
 - **Customs:** goods description, HS code (6 to 10 digits), the two country codes (for example `UZ`, `TR`), declared value, Incoterm, customs status (not started, documents requested, declared, held, cleared) and the declaration number once declared.
 - **Dangerous goods:** tick the box, then the UN number (`UN1263`), class, packing group and the proper shipping name.
-- VEYRA shows **warnings** (never decisions): for example dangerous goods on an air leg (check the airline accepts them), on a sea leg or on a road leg (driver training, plates), or a border crossing with no HS code, value or Incoterm. If customs **hold** the goods, NEXUS leaves a task until the status changes.
+- ORBISYNC shows **warnings** (never decisions): for example dangerous goods on an air leg (check the airline accepts them), on a sea leg or on a road leg (driver training, plates), or a border crossing with no HS code, value or Incoterm. If customs **hold** the goods, NEXUS leaves a task until the status changes.
 - **Important:** these are format checks and reminders only. They are **not legal or dangerous-goods advice**, and no customs system is connected. Your customs broker and dangerous-goods adviser decide.
 
 ## Keeping old data (administrators)
 
-In **Team & settings → Keeping old data** an administrator chooses how many days VEYRA keeps: positions, messages and files of **finished** loads (at least 30, 30 and 90 days), done NEXUS tasks (30) and the activity log (365). **An empty box keeps that kind of data for ever; everything starts empty.**
+In **Team & settings → Keeping old data** an administrator chooses how many days ORBISYNC keeps: positions, messages and files of **finished** loads (at least 30, 30 and 90 days), done NEXUS tasks (30) and the activity log (365). **An empty box keeps that kind of data for ever; everything starts empty.**
 - **Save** removes nothing. Beside each box you see how many items a removal would take now.
 - **Remove now** asks you to confirm, then removes them for good. You can also tick **Remove automatically once a day**.
 - **Never removed:** the loads themselves, money, status history, legs and trips. Tasks you dismissed stay, so their warning does not come back. Files kept in R2 are deleted from R2 too.
@@ -329,7 +329,7 @@ The public price list is at `/pricing` (no sign-in needed). There are four plans
 
 Yearly billing costs 10 months (shown as "Save 17%").
 
-The AI agents that use a language model (FLOW reading orders, VAULT reading documents, and NEXUS when it reads an email) need **Growth or higher**; on Starter those buttons answer with a message naming the plan. The "Veyra AI" card on the dashboard (it proposes a draft load from your latest one), the "Read with AI" panel in New Shipment, the AI button on documents, the AI row in Integrations and the two AI automations are shown only on Growth and higher. On Starter you do not see them, and the server would refuse them anyway. If you upgrade while VEYRA is open, they appear as soon as the plan change reaches the page (open Billing or reload).
+The AI agents that use a language model (FLOW reading orders, VAULT reading documents, and NEXUS when it reads an email) need **Growth or higher**; on Starter those buttons answer with a message naming the plan. The "Orbisync AI" card on the dashboard (it proposes a draft load from your latest one), the "Read with AI" panel in New Shipment, the AI button on documents, the AI row in Integrations and the two AI automations are shown only on Growth and higher. On Starter you do not see them, and the server would refuse them anyway. If you upgrade while ORBISYNC is open, they appear as soon as the plan change reaches the page (open Billing or reload).
 
 - **New companies** start a 14-day free trial of the plan chosen in **Companies → Add company**.
 - **Paying by card (Paddle):** a company administrator opens **Billing → Pay by card**, picks Monthly or Yearly and a plan, and pays in Paddle's secure window. The plan becomes Active by itself a few seconds later. Later, "Switch to …" changes the plan and "Invoices, card and cancel" opens Paddle's own page. Setup: see "Card payments (Paddle Billing)" in `DEPLOYMENT.md`.
@@ -345,7 +345,7 @@ When card payment (Paddle) is set up, new customers do everything themselves:
 
 1. On `/pricing` they press **Start free trial** under a plan (Starter, Growth or Scale).
 2. On `/signup` they enter the company name, their name, email and password. Their company is created with them as its administrator, on a 14-day trial of that plan, and they are signed in.
-3. Veyra opens Paddle's checkout for the plan they chose. After payment the plan becomes **Active** and the company works with exactly that plan's limits and features.
+3. Orbisync opens Paddle's checkout for the plan they chose. After payment the plan becomes **Active** and the company works with exactly that plan's limits and features.
 
 Each signed-up company is separate and sees only its own data. Enterprise is still arranged with sales. Set `COMPANY_SIGNUP=false` to close sign-up, or `true` to open it without card payment (trial only).
 

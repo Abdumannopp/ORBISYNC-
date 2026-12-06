@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — retention settings in Team & settings (Phase 6.2, see docs/API_V2.md)
+   ORBISYNC — retention settings in Team & settings (Phase 6.2, see docs/API_V2.md)
    How long old detail of finished loads is kept. Saving removes nothing; "Remove now" asks first.
    Relies on helpers from script.js: getAuthHeaders, hasPermission, formatTimestamp, notify.
    ========================================================= */

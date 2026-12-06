@@ -39,7 +39,7 @@
     if (state.data?.signup && !plan.contactSales) return `/signup?plan=${encodeURIComponent(plan.key)}&period=${state.period}`;
     const email = state.data?.salesEmail;
     if (!email) return '/';
-    const subject = plan.contactSales ? `Veyra ${plan.name}: talk to sales` : `Veyra ${plan.name}: start a free trial (${state.period})`;
+    const subject = plan.contactSales ? `Orbisync ${plan.name}: talk to sales` : `Orbisync ${plan.name}: start a free trial (${state.period})`;
     return `mailto:${email}?subject=${encodeURIComponent(subject)}`;
   }
 

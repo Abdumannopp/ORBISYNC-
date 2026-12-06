@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="176" viewBox="0 0 760 176" fill="none" role="img" aria-labelledby="title desc">
-  <title id="title">Veyra logo</title>
-  <desc id="desc">A flowing gradient V symbol with the Veyra wordmark.</desc>
+  <title id="title">Orbisync logo</title>
+  <desc id="desc">A flowing gradient V symbol with the Orbisync wordmark.</desc>
   <defs>
     <linearGradient id="veyraBlue" x1="8" y1="10" x2="112" y2="118" gradientUnits="userSpaceOnUse">
       <stop stop-color="#39D7FF"/>
@@ -32,5 +32,5 @@
     <path d="M13.5 14.5C28.2 8.3 40.4 13.9 49.5 31.3" stroke="#FFFFFF" stroke-opacity="0.52" stroke-width="2.2" stroke-linecap="round"/>
     <path d="M151.7 22.4C160.2 9.5 173.8 6 185.4 11.3" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.2" stroke-linecap="round"/>
   </g>
-  <text x="232" y="119" fill="url(#wordmarkInk)" font-family="Inter, SF Pro Display, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="91" font-weight="650" letter-spacing="-4.6">Veyra</text>
+  <text x="232" y="119" fill="url(#wordmarkInk)" font-family="Inter, SF Pro Display, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="91" font-weight="650" letter-spacing="-4.6">Orbisync</text>
 </svg>

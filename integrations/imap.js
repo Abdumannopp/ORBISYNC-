@@ -3,7 +3,7 @@
 // LOGIN, EXAMINE (read-only: nothing is marked read or changed in the mailbox), UID SEARCH, UID FETCH,
 // LOGOUT. The password is sent only inside TLS, and the server certificate is always checked.
 //
-// A company points VEYRA at a mailbox (for example orders@theircompany.com); VEYRA reads new messages
+// A company points ORBISYNC at a mailbox (for example orders@theircompany.com); ORBISYNC reads new messages
 // and treats them exactly like emails posted to the inbox address. Messages that were already in the
 // mailbox before it was connected are not imported.
 const tls = require('tls');

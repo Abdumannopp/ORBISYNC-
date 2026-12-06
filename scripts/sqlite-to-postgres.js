@@ -1,9 +1,9 @@
-// Copy a Veyra SQLite database into an empty PostgreSQL database, then prove the copy is exact.
+// Copy a Orbisync SQLite database into an empty PostgreSQL database, then prove the copy is exact.
 //
 //   SQLITE_PATH=./data/veyra.db DATABASE_URL=postgres://... npm run migrate:postgres
 //   ... npm run migrate:postgres -- --dry-run     (copy and check, then undo everything)
 //
-// 1. Creates Veyra's schema in PostgreSQL with the versioned migrations (no demo data).
+// 1. Creates Orbisync's schema in PostgreSQL with the versioned migrations (no demo data).
 // 2. Refuses to run if the PostgreSQL tables already hold data.
 // 3. Copies every table in foreign-key order inside ONE transaction, keeping ids.
 // 4. Compares row counts and a content checksum per table (source vs copy, read back
@@ -61,7 +61,7 @@ function dependencyOrder(tables, edges) {
 }
 
 (async () => {
-  // Step 1: schema in PostgreSQL from Veyra's own migrations.
+  // Step 1: schema in PostgreSQL from Orbisync's own migrations.
   const database = require('../database');
   if (!database.isPostgres) fail('DATABASE_URL is not a PostgreSQL address.');
   await database.migrate();
@@ -83,7 +83,7 @@ function dependencyOrder(tables, edges) {
     const sourceTables = source.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'").all().map((r) => r.name);
 
     const unknown = sourceTables.filter((t) => !targetTables.includes(t));
-    if (unknown.length) fail(`these SQLite tables have no place in the PostgreSQL schema: ${unknown.join(', ')}. Update Veyra first.`);
+    if (unknown.length) fail(`these SQLite tables have no place in the PostgreSQL schema: ${unknown.join(', ')}. Update Orbisync first.`);
 
     // Step 2: the target must be empty. The schema migration itself adds one placeholder
     // company (id 1); that row is replaced by the real one from SQLite.
@@ -144,7 +144,7 @@ function dependencyOrder(tables, edges) {
 
     const bad = report.filter((r) => r.checksum !== 'match');
     console.table(report);
-    if (skipped.length) console.log(`Old columns not carried over (no longer used by Veyra): ${skipped.join(', ')}`);
+    if (skipped.length) console.log(`Old columns not carried over (no longer used by Orbisync): ${skipped.join(', ')}`);
     if (bad.length) {
       await target.query('ROLLBACK');
       fail(`${bad.length} table(s) differ after copying: ${bad.map((r) => r.table).join(', ')}. Nothing was kept.`);

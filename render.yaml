@@ -23,7 +23,7 @@ services:
       - key: COMPANY_NAME
         sync: false
       - key: INITIAL_ADMIN_NAME
-        value: VEYRA Administrator
+        value: ORBISYNC Administrator
       - key: INITIAL_ADMIN_EMAIL
         value: admin@your-domain.com
       - key: INITIAL_ADMIN_PASSWORD

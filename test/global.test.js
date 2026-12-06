@@ -9,7 +9,7 @@ const { after, before, test } = require('node:test');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veyra-global-'));
 Object.assign(process.env, {
   NODE_ENV: 'development', DATABASE_PATH: path.join(dir, 'g.db'), PORT: '0', BCRYPT_COST: '10', API_RATE_LIMIT_MAX: '5000', NEXUS_ENABLED: 'false',
-  REGISTER_RATE_LIMIT_MAX: '50', COMPANY_SIGNUP: 'true', LEGAL_ENTITY: 'Veyra <Test> Ltd', LEGAL_EMAIL: 'legal@veyra.example', REFUND_DAYS: '14'
+  REGISTER_RATE_LIMIT_MAX: '50', COMPANY_SIGNUP: 'true', LEGAL_ENTITY: 'Orbisync <Test> Ltd', LEGAL_EMAIL: 'legal@veyra.example', REFUND_DAYS: '14'
 });
 const { app, initialize } = require('../server');
 const { db } = require('../database');
@@ -42,7 +42,7 @@ test('Terms, Privacy and Refund pages are public, name Paddle as Merchant of Rec
     assert.match(html, /href="\/privacy"/);
   }
   const terms = await (await fetch(`${base}/terms`)).text();
-  assert.match(terms, /Veyra &lt;Test&gt; Ltd/);
+  assert.match(terms, /Orbisync &lt;Test&gt; Ltd/);
   assert.doesNotMatch(terms, /<Test>/);
   assert.match(await (await fetch(`${base}/refunds`)).text(), /within 14 days of your first payment/);
 });

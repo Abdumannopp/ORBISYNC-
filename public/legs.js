@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — shipment legs (screens for /api/v2, see docs/API_V2.md)
+   ORBISYNC — shipment legs (screens for /api/v2, see docs/API_V2.md)
    - A "Route legs" section in the load record: legs, handovers, and what can be done with each leg.
    - A planner for a new order made of several legs.
    Relies on helpers from script.js: getAuthHeaders, hasPermission, notify, createTextElement, openShipmentDetails.

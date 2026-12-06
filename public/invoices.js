@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — Invoices: list with statuses, create / edit a draft (lines, tax, totals), approve, PDF preview, send, cancel and
+   ORBISYNC — Invoices: list with statuses, create / edit a draft (lines, tax, totals), approve, PDF preview, send, cancel and
    the history. Screens for /api/invoices (docs/API_V1.md). Totals are always calculated by the server: what is shown after a
    save is what the server stored and what the PDF contains. Relies on helpers from script.js: getAuthHeaders, hasPermission,
    notify. Builds everything with DOM calls (no HTML strings).
@@ -11,7 +11,7 @@
   const STATUSES = ['draft', 'approved', 'sent', 'cancelled'];
   const STATUS_LABEL = { draft: 'Draft', approved: 'Approved', sent: 'Sent', cancelled: 'Cancelled' };
   const EVENT_LABEL = { created: 'Draft created', edited: 'Draft edited', approved: 'Approved', sent: 'Sent', send_failed: 'Sending failed', cancelled: 'Cancelled', pdf_downloaded: 'PDF opened' };
-  const CHANNEL_LABEL = { manual: 'by hand (outside Veyra)', sms: 'by SMS', whatsapp: 'by WhatsApp' };
+  const CHANNEL_LABEL = { manual: 'by hand (outside Orbisync)', sms: 'by SMS', whatsapp: 'by WhatsApp' };
 
   function h(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);

@@ -1,6 +1,6 @@
 # Frontend: vanilla pages and the React pages (stage 5)
 
-Veyra's screen is moving to React + TypeScript one page at a time (the "Strangler Fig" pattern). In stage 5 only two
+Orbisync's screen is moving to React + TypeScript one page at a time (the "Strangler Fig" pattern). In stage 5 only two
 pages moved: **Shipments** (`#/shipments`) and **AI Command Center** (`#/command`). Every other page is unchanged vanilla
 JavaScript in `public/`.
 

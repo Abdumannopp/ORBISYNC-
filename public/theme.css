@@ -1,5 +1,5 @@
 /* =========================================================
-   Veyra design layer. Loaded after styles.css.
+   Orbisync design layer. Loaded after styles.css.
    Direction: calm, Apple-like. System typography, large titles, glass
    surfaces, capsule controls, soft depth, gentle motion. Two appearances
    (light / dark) from one set of tokens; the dark one follows the brand
@@ -462,7 +462,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .status-tab.active b { background: rgba(128, 128, 160, .3); color: inherit; }
 .status-tab b { color: var(--text-2); }
 
-/* ---------- right column: Veyra AI and the live map ---------- */
+/* ---------- right column: Orbisync AI and the live map ---------- */
 .right-panel { background: transparent; border-left: 0; padding: 22px 26px 22px 0; gap: 18px; }
 .assistant-card { padding: 20px; }
 .mini-brand { font-size: 18px; font-weight: 600; letter-spacing: -.02em; color: var(--text-strong); }

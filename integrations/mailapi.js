@@ -3,7 +3,7 @@
 // "read mail" and nothing else; messages are never marked read, moved or deleted.
 //
 // The platform owner registers ONE app per provider (Google Cloud / Microsoft Entra) and sets the client id and
-// secret in the server settings. Each company then signs in to its own mailbox with a consent screen; VEYRA keeps
+// secret in the server settings. Each company then signs in to its own mailbox with a consent screen; ORBISYNC keeps
 // only a refresh token (encrypted, like the Twilio token) and never sees the mailbox password.
 // Mail present when the mailbox is connected is not imported.
 const querystring = require('querystring');
@@ -54,7 +54,7 @@ async function request(url, init = {}) {
   return type.includes('json') || !type ? response.json().catch(() => ({})) : response;
 }
 
-// The address the person is sent to, to allow VEYRA to read their mail.
+// The address the person is sent to, to allow ORBISYNC to read their mail.
 function authorizeUrl(provider, { redirectUri, state }) {
   const entry = PROVIDERS[provider];
   const params = { client_id: entry.clientId(), redirect_uri: redirectUri, response_type: 'code', scope: entry.scope, state, ...entry.extraAuth };

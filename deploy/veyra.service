@@ -1,5 +1,5 @@
 [Unit]
-Description=VEYRA Logistics application
+Description=ORBISYNC Logistics application
 After=network.target
 
 [Service]

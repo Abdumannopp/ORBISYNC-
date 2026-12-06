@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — Security window (two-factor authentication, signed-in devices, company rule)
+   ORBISYNC — Security window (two-factor authentication, signed-in devices, company rule)
    Opened from the user menu ("Security"), from Team & settings ("2FA on/off" per person) and, when the company or the
    platform-owner role requires two-factor, on its own until setup is finished.
    Builds everything with DOM calls (no HTML strings). The only server markup used is the QR image, parsed as XML.
@@ -68,7 +68,7 @@
       try { await navigator.clipboard.writeText(codes.join('\n')); notify('Backup codes copied.', 'ok'); } catch (error) { notify('Copy did not work. Use Download.', 'error'); }
     });
     const download = button('Download', 'btn btn-ghost small', () => {
-      const url = URL.createObjectURL(new Blob([`Veyra backup codes\n${codes.join('\n')}\n`], { type: 'text/plain' }));
+      const url = URL.createObjectURL(new Blob([`Orbisync backup codes\n${codes.join('\n')}\n`], { type: 'text/plain' }));
       const link = Object.assign(document.createElement('a'), { href: url, download: 'veyra-backup-codes.txt' });
       document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
     });
@@ -208,7 +208,7 @@
 
   /* ---------- company rule (administrators) ---------- */
   function policyCard(policy) {
-    const card = section('Company rule', 'When this is on, everyone in the company must use two-factor authentication. People who have not set it up yet are taken to the setup window the next time they use Veyra; nobody is locked out.');
+    const card = section('Company rule', 'When this is on, everyone in the company must use two-factor authentication. People who have not set it up yet are taken to the setup window the next time they use Orbisync; nobody is locked out.');
     const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: policy.requireMfa, id: 'secRequire' });
     const label = text('label', 'sec-check', 'Require two-factor authentication for everyone');
     label.prepend(box);

@@ -201,7 +201,7 @@ Off until the server flag is on (`TRACKING_DCSA_ENABLED`, `TRACKING_TERMINAL49_E
 | `PUT /api/settings/tracking/:provider` | `settings:write` | `{ apiToken?, signingSecret?, enabled? }` (secrets 16–500 characters; `null` removes). DCSA and Terminal49 need a signing secret. On creation (201) the answer carries `webhookKey` and `webhookUrl` **once**. |
 | `POST /api/settings/tracking/:provider/rotate` | `settings:write` | `{ what: "key" }` → a new key (the old one stops at once). `{ what: "secret", signingSecret }` → the previous secret is accepted for `TRACKING_SECRET_GRACE_HOURS`. |
 | `DELETE /api/settings/tracking/:provider` | `settings:write` | Disconnects (the key stops working). |
-| `POST /api/integrations/tracking/:provider/webhook` | the provider | Key in `?key=` or `X-Veyra-Webhook-Key`; signature header per provider. 202 = stored and queued; 401 = unknown key or wrong signature (same answer); 404 = provider unknown or switched off; 400 = not JSON. |
+| `POST /api/integrations/tracking/:provider/webhook` | the provider | Key in `?key=` or `X-Orbisync-Webhook-Key`; signature header per provider. 202 = stored and queued; 401 = unknown key or wrong signature (same answer); 404 = provider unknown or switched off; 400 = not JSON. |
 | `GET /api/shipments/:id/tracking-events` | `shipments:read` | The load's provider events with `status` (`applied`, `recorded`, `stale`, `unmatched`) and a `note` saying what each did. |
 
 ## B/L OCR (stage 3)

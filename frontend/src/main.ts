@@ -1,4 +1,4 @@
-// VEYRA React loader (stage 5, Strangler Fig). Loaded on every page as a small module; it does NOT import React.
+// ORBISYNC React loader (stage 5, Strangler Fig). Loaded on every page as a small module; it does NOT import React.
 // The vanilla hash router in public/views.js stays the only router: it calls window.VeyraReact.mount() for
 // #/shipments and #/command and unmountExcept() on every route change. React and its pages are downloaded the
 // first time one of those pages is opened (dynamic import). If that download fails, mount() rejects and views.js

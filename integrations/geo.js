@@ -58,7 +58,7 @@ function thin(points, max = 300) {
 }
 
 async function fetchJson(url) {
-  const response = await transport(url, { headers: { 'User-Agent': 'VEYRA-logistics', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+  const response = await transport(url, { headers: { 'User-Agent': 'ORBISYNC-logistics', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
   if (!response.ok) throw new Error(`Map service returned ${response.status}`);
   return response.json();
 }

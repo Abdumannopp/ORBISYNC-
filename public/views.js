@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — app views: Shipments, Carriers, Analytics
+   ORBISYNC — app views: Shipments, Carriers, Analytics
    Hash routing (#/dashboard, #/shipments, #/carriers, #/analytics).
    Relies on helpers defined in script.js:
    createTextElement, getAuthHeaders, getCurrentPermissions,
@@ -191,7 +191,7 @@
       return;
     }
     const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', invoices: 'Invoices', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI Agents', analytics: 'Analytics', billing: 'Billing', settings: 'Team & settings' };
-    document.title = `${TITLES[view]} | Veyra`;
+    document.title = `${TITLES[view]} | Orbisync`;
 
     document.querySelectorAll('.view[data-view]').forEach((node) => node.classList.toggle('hidden', node.dataset.view !== view));
     document.querySelector('.dashboard-panel')?.classList.toggle('is-wide', view !== 'dashboard');
@@ -1773,7 +1773,7 @@
     ];
     const orbCard = el('div', { class: 'card cc-orb-card' }, [
       el('div', { class: 'cc-orb-wrap' }, [
-        el('div', { class: 'cc-orb' }, [el('span', { class: 'cc-orb-mark' }), el('strong', { text: 'Veyra AI' }), el('small', { text: 'Your logistics team, with eight agents behind it' })]),
+        el('div', { class: 'cc-orb' }, [el('span', { class: 'cc-orb-mark' }), el('strong', { text: 'Orbisync AI' }), el('small', { text: 'Your logistics team, with eight agents behind it' })]),
         el('div', { class: 'cc-actions' }, actions.map(([label, iconName, hint, handler]) => el('button', { class: 'cc-action', type: 'button', title: hint, onclick: handler }, [
           el('span', { class: 'cc-action-icon' }, icon(iconName, '')), el('strong', { text: label }), el('small', { text: hint })
         ])))
@@ -2004,7 +2004,7 @@
         el('div', { class: 'studio-row' }, [el('span', { text: 'Runs automatically' }), el('label', { class: 'switch' }, [input, el('span', { class: 'switch-track', 'aria-hidden': 'true' })])]),
         el('p', { class: 'muted', text: `When: ${b.trigger}. Then: ${b.steps.join(', ')}. Result: ${b.result}.` }),
         data.canChange ? null : el('p', { class: 'muted', text: 'Only an administrator can change workflows.' }),
-        el('div', { class: 'studio-tip' }, [el('strong', { text: 'Veyra AI tip' }), el('small', { text: 'Need something these do not cover? Create your own workflow or start from a template.' })])
+        el('div', { class: 'studio-tip' }, [el('strong', { text: 'Orbisync AI tip' }), el('small', { text: 'Need something these do not cover? Create your own workflow or start from a template.' })])
       ]);
     }
     return studioEditor(data);
@@ -2342,7 +2342,7 @@
     container.replaceChildren(...[billing ? planCard(billing) : null, kpis, table, legTable].filter(Boolean));
   }
 
-  // The company's Veyra subscription: plan, trial, usage against limits, and what the plan includes.
+  // The company's Orbisync subscription: plan, trial, usage against limits, and what the plan includes.
   function planCard(billing) {
     const plan = billing.plan;
     const statusText = plan.locked
@@ -2356,7 +2356,7 @@
         el('div', { class: 'plan-meter-bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(limit), 'aria-valuenow': String(used) }, el('span', { style: `width:${share}%` }))
       ]);
     };
-    const contact = billing.salesEmail ? `mailto:${billing.salesEmail}?subject=${encodeURIComponent(`Veyra plan change (${plan.name})`)}` : null;
+    const contact = billing.salesEmail ? `mailto:${billing.salesEmail}?subject=${encodeURIComponent(`Orbisync plan change (${plan.name})`)}` : null;
     return el('div', { class: `card plan-card${plan.locked ? ' locked' : ''}` }, [
       el('div', { class: 'plan-card-main' }, [
         el('span', { class: 'plan-label', text: 'Your plan' }),
@@ -2443,7 +2443,7 @@
       });
       box.replaceChildren(...[
         el('div', { class: 'plan-pay-head' }, [
-          el('span', {}, [el('strong', { text: switchMode ? 'Change plan' : 'Pay by card' }), el('small', { text: switchMode ? 'Paddle charges or credits the difference right away.' : 'Secure checkout by Paddle. Card details never reach Veyra.' })]),
+          el('span', {}, [el('strong', { text: switchMode ? 'Change plan' : 'Pay by card' }), el('small', { text: switchMode ? 'Paddle charges or credits the difference right away.' : 'Secure checkout by Paddle. Card details never reach Orbisync.' })]),
           el('div', { class: 'studio-tabs', role: 'group', 'aria-label': 'Billing period' }, [['monthly', 'Monthly'], ['yearly', 'Yearly · save 17%']].map(([key, text]) => el('button', {
             type: 'button', class: period === key ? 'active' : '', 'aria-pressed': String(period === key), onclick: () => { period = key; draw(); }
           }, text)))

@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — tenant module flags on the screens (stage 1)
+   ORBISYNC — tenant module flags on the screens (stage 1)
    Loaded before script.js. Keeps the company's modules (from /api/me), hides what belongs to a switched-off module
    (side-menu links and any element marked data-module="..."), tells the router which views are allowed, and draws
    the Modules panel in Team & settings. The server checks the same flags on every write (403 MODULE_DISABLED);

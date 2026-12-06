@@ -163,7 +163,7 @@ test('cancel needs a reason; a writer cancels drafts, only an approver cancels a
 
 test('a draft from a load uses the customer price, the default tax rate and payment days from the settings', async () => {
   assert.equal((await json(operator, 'PUT', '/api/invoices/settings', { prefix: 'X' })).status, 403);
-  const saved = await json(admin, 'PUT', '/api/invoices/settings', { prefix: 'VEY', sellerName: 'Veyra Logistics LLC', sellerTaxId: '305000111', defaultTaxRate: 12, defaultDueDays: 10, bankDetails: 'IBAN UZ00 0000', taxLabel: 'VAT' });
+  const saved = await json(admin, 'PUT', '/api/invoices/settings', { prefix: 'VEY', sellerName: 'Orbisync Logistics LLC', sellerTaxId: '305000111', defaultTaxRate: 12, defaultDueDays: 10, bankDetails: 'IBAN UZ00 0000', taxLabel: 'VAT' });
   assert.equal(saved.status, 200, saved.text);
   assert.equal((await json(admin, 'PUT', '/api/invoices/settings', { prefix: 'bad prefix!' })).status, 400);
   const load = (await json(admin, 'POST', '/api/shipments', { customer: 'Samarkand Foods', origin: 'Tashkent', destination: 'Almaty', pickup: '2026-12-10', delivery: '2026-12-12', weight: 1000, equipment: 'Reefer', customerRate: 2000, customerPhone: '+998 90 555 44 33' })).body.shipment;

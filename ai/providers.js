@@ -1,4 +1,4 @@
-// The AI provider VEYRA uses: Google Gemini only (decision of the project owner). Every model call goes through
+// The AI provider ORBISYNC uses: Google Gemini only (decision of the project owner). Every model call goes through
 // ai/gateway.js, which keeps the rules (consent, quota, ledger, redaction, answer check) around it.
 //
 // Settings (server environment only, e.g. Railway Variables; never in code or chat):

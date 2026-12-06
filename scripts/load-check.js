@@ -1,4 +1,4 @@
-// Load test (Phase 6.3): many people using Veyra at once, measured from outside.
+// Load test (Phase 6.3): many people using Orbisync at once, measured from outside.
 //
 //   LOAD_TEST_URL=http://localhost:4000 LOAD_TEST_EMAIL=... LOAD_TEST_PASSWORD=... node scripts/load-check.js
 //   Options (environment): LOAD_TEST_USERS (default 20), LOAD_TEST_SECONDS (default 30).

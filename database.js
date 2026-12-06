@@ -1608,6 +1608,46 @@ const MIGRATIONS = [
     down: async () => {
       await run('ALTER TABLE audit_log DROP COLUMN user_agent');
     }
+  },
+  {
+    // Stock set aside for an order or load. stock_levels.reserved is the sum of the active reservations at that place,
+    // changed together with them in one transaction by conditional UPDATEs (stock that is reserved cannot be taken by
+    // someone else). stock_reservations keeps who reserved what, and how it ended (released or shipped).
+    id: '0025_stock_reservations',
+    name: 'Inventory: stock reservations',
+    transactional: false,
+    up: async (tx) => {
+      await ensureColumns('stock_levels', [['reserved', 'INTEGER NOT NULL DEFAULT 0']]);
+      await run(`CREATE TABLE IF NOT EXISTS stock_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        product_id INTEGER NOT NULL REFERENCES products(id),
+        location_id INTEGER NOT NULL REFERENCES warehouse_locations(id),
+        quantity INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        shipment_id INTEGER REFERENCES shipments(id),
+        reference TEXT,
+        note TEXT,
+        idempotency_key TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        closed_by INTEGER REFERENCES users(id),
+        closed_at TEXT,
+        close_reason TEXT,
+        movement_id INTEGER REFERENCES stock_movements(id)
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_reservations_key ON stock_reservations (tenant_id, idempotency_key)');
+      await run('CREATE INDEX IF NOT EXISTS idx_stock_reservations_product ON stock_reservations (tenant_id, product_id, status)');
+      await run('CREATE INDEX IF NOT EXISTS idx_stock_reservations_shipment ON stock_reservations (tenant_id, shipment_id)');
+      if (isPostgres) await protectTenantTable(tx, 'stock_reservations');
+    },
+    down: async () => {
+      const used = await get('SELECT COUNT(*) AS n FROM stock_reservations');
+      if (Number(used?.n) > 0) throw new Error('0025_stock_reservations cannot be reversed while reservations exist. Recovery: restore the database backup taken before the upgrade.');
+      await run('DROP TABLE IF EXISTS stock_reservations');
+      await run('ALTER TABLE stock_levels DROP COLUMN reserved');
+    }
   }
 ];
 

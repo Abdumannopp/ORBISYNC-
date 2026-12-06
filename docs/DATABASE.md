@@ -95,6 +95,7 @@ npm run migrate -- down 1
 | `0022_warehouse_inventory` | Inventory: `warehouses`, `warehouse_locations` (zones and bins), `products` (SKU and barcode unique per company), `stock_levels` (current quantity per product and location), `stock_movements` (history, only added to; idempotency key unique per company); row level security on all five | Yes (removes all inventory data: back up first) |
 | `0023_invoicing` | Invoices: `invoices`, `invoice_lines`, `invoice_events`, `invoice_counters` (per company and year), `invoice_settings`; number unique per company; row level security on all five | Yes, but refused while any invoice exists (invoices are financial records) |
 | `0024_audit_user_agent` | Activity log: `audit_log.user_agent` (the device, up to 200 characters) | Yes (drops the column) |
+| `0025_stock_reservations` | Inventory: column `stock_levels.reserved`; table `stock_reservations` (active / released / fulfilled, linked to the shipment and to the `out` movement that shipped it; idempotency key unique per company); row level security | Yes (removes reservations: back up first) |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.

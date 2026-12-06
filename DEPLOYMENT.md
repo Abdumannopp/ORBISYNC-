@@ -1,6 +1,6 @@
-# VEYRA deployment guide
+# ORBISYNC deployment guide
 
-How to put Veyra online and keep it running. The application starts with `npm run prod`, reads the platform-provided `PORT`
+How to put Orbisync online and keep it running. The application starts with `npm run prod`, reads the platform-provided `PORT`
 and serves `/api/health` for health checks. It needs **a database**: a persistent SQLite file (`DATABASE_PATH`) or, recommended
 for production, PostgreSQL (`DATABASE_URL`). Which to choose, what is automatic and what is manual: [docs/DATABASE.md](docs/DATABASE.md).
 The first production startup creates one admin from the `INITIAL_ADMIN_*` variables. Development demo accounts and sample
@@ -31,7 +31,7 @@ DATABASE_PATH=/data/veyra.db
 JWT_SECRET=<generate a long random secret>
 SECRETS_KEY=<another long random secret; keep it, see below>
 COMPANY_NAME=<your company name>
-INITIAL_ADMIN_NAME=VEYRA Administrator
+INITIAL_ADMIN_NAME=ORBISYNC Administrator
 INITIAL_ADMIN_EMAIL=admin@your-domain.com
 INITIAL_ADMIN_PASSWORD=<unique password of at least 12 characters>
 ```
@@ -42,7 +42,7 @@ INITIAL_ADMIN_PASSWORD=<unique password of at least 12 characters>
 The volume is persistent but SQLite remains a single-instance database. For production, and for more than one instance, use PostgreSQL: see [docs/DATABASE.md](docs/DATABASE.md) (section 3 for the Railway steps, section 4 to move existing data).
 ## VPS with systemd and Caddy
 
-Use Ubuntu/Debian with Node.js 22.13 or newer (it includes the SQLite module Veyra uses) and a domain pointed at the VPS.
+Use Ubuntu/Debian with Node.js 22.13 or newer (it includes the SQLite module Orbisync uses) and a domain pointed at the VPS.
 
 1. Install Node.js and Caddy, then create the service account and application directory:
 
@@ -83,7 +83,7 @@ On a new database, set a strong JWT secret and first admin values before running
 ```powershell
 $env:NODE_ENV='production'
 $env:JWT_SECRET='replace-with-a-long-random-secret'
-$env:INITIAL_ADMIN_NAME='VEYRA Administrator'
+$env:INITIAL_ADMIN_NAME='ORBISYNC Administrator'
 $env:INITIAL_ADMIN_EMAIL='admin@example.com'
 $env:INITIAL_ADMIN_PASSWORD='replace-with-a-unique-password'
 $env:DATABASE_PATH='./data/production-test.db'
@@ -160,7 +160,7 @@ Document files (CMR, proof of delivery, B/L, AWB, rail notes, and attachments th
 | Good for | Development and small installs | Production with many or large files: keeps the database small |
 | Readiness | Working | **Test mode**: tested only against a fake bucket, never against real R2 ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)) |
 
-People using Veyra see no difference ([USER_GUIDE.md](USER_GUIDE.md)). Encryption and the storage place are separate choices:
+People using Orbisync see no difference ([USER_GUIDE.md](USER_GUIDE.md)). Encryption and the storage place are separate choices:
 you can encrypt files while they stay in the database. Files saved before a key was set stay readable.
 
 ### Setting up R2, step by step
@@ -191,7 +191,7 @@ Cloudflare's screens change from time to time; the names below may differ slight
 6. Redeploy. The start-up line must say `documents: r2 encrypted`. If a setting is wrong or missing the server **refuses to
    start** and says which variable.
 7. **Test it** on a test load: upload a file. In the Cloudflare dashboard an object appears under
-   `documents/t<company>/s<load>/`; downloading the file from Veyra gives back the same file; the object in the bucket cannot
+   `documents/t<company>/s<load>/`; downloading the file from Orbisync gives back the same file; the object in the bucket cannot
    be opened as a PDF (it is encrypted).
 8. **Move the files you already have** (they are still in the database): take a backup, then run once in the host's shell
    `npm run documents:move`. Each file is read back from R2 before the database copy is removed; running it again is safe.
@@ -206,11 +206,11 @@ Cloudflare's screens change from time to time; the names below may differ slight
 - If R2 cannot be reached, an upload fails and nothing is saved; a download fails with an error.
 - Migration 0009 adds the `storage_key` column; it can be reversed only while no file is in R2.
 - Keeping old data (retention) deletes the R2 file together with its record.
-- Short download links (at most 5 minutes, always an attachment) are made only for files **not** encrypted by Veyra; encrypted files are downloaded through the server. If the browser should fetch links itself, set the bucket's CORS as in [docs/SECURITY.md](docs/SECURITY.md#1b-short-download-links-for-documents-in-r2).
+- Short download links (at most 5 minutes, always an attachment) are made only for files **not** encrypted by Orbisync; encrypted files are downloaded through the server. If the browser should fetch links itself, set the bucket's CORS as in [docs/SECURITY.md](docs/SECURITY.md#1b-short-download-links-for-documents-in-r2).
 
 ## Card payments (Paddle Billing)
 
-Veyra sells its Starter, Growth and Scale plans through Paddle (Enterprise is arranged with sales). Paddle is the merchant of record: it takes the card, charges tax and sends invoices. Card details never reach Veyra.
+Orbisync sells its Starter, Growth and Scale plans through Paddle (Enterprise is arranged with sales). Paddle is the merchant of record: it takes the card, charges tax and sends invoices. Card details never reach Orbisync.
 
 1. Create a Paddle account (start in the **sandbox**: sandbox-vendors.paddle.com).
 2. **Catalog → Products:** one product per plan (Starter, Growth, Scale), each with a monthly price and, if you sell it, a yearly price (USD 99 / 249 / 599 a month; yearly 990 / 2,490 / 5,990). Copy each price id (`pri_...`).
@@ -220,7 +220,7 @@ Veyra sells its Starter, Growth and Scale plans through Paddle (Enterprise is ar
 6. Set the variables from `.env.example` (`PADDLE_ENV=sandbox` first), redeploy, and pay for a plan from Billing with a Paddle test card. The plan changes within seconds, when the webhook arrives.
 7. When it works, repeat steps 2–5 in the live account and set `PADDLE_ENV=production`.
 
-What happens: a company administrator opens **Billing → Pay by card** and picks a plan; Paddle's checkout opens on top of Veyra. Paddle's signed webhook then sets the plan to Active. If a renewal fails, Paddle reports *past due* and Veyra locks adding new loads and people until it is paid; a cancelled subscription ends the same way when the paid period is over. With `PADDLE_API_KEY`, administrators can also switch plans (Paddle charges or credits the difference) and open Paddle's portal for invoices, the card on file and cancelling.
+What happens: a company administrator opens **Billing → Pay by card** and picks a plan; Paddle's checkout opens on top of Orbisync. Paddle's signed webhook then sets the plan to Active. If a renewal fails, Paddle reports *past due* and Orbisync locks adding new loads and people until it is paid; a cancelled subscription ends the same way when the paid period is over. With `PADDLE_API_KEY`, administrators can also switch plans (Paddle charges or credits the difference) and open Paddle's portal for invoices, the card on file and cancelling.
 
 Only correctly signed webhooks are accepted (5-minute window), each company is identified by a signed reference set at checkout, each event (`event_id`) is handled once even if Paddle sends it again, and older events never overwrite newer ones.
 

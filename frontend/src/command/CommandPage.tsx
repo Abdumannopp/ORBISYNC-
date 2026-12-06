@@ -95,7 +95,7 @@ function CommandCenter({ data }: { data: CommandCenterResponse }) {
           <div className="cc-orb-wrap">
             <div className="cc-orb">
               <span className="cc-orb-mark"><svg viewBox="0 0 100 80" aria-hidden="true"><use href="#logo-v" /></svg></span>
-              <strong>Veyra AI</strong>
+              <strong>Orbisync AI</strong>
               <small>Your logistics team, with eight agents behind it</small>
             </div>
             <div className="cc-actions">

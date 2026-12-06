@@ -7,10 +7,10 @@
 //   eventClassifierCode 'ACT' (it happened) | 'EST' (estimated) | 'PLN' (planned) | 'REQ' (requested)
 //   eventCode           the DCSA code inside the type: TRANSPORT ARRI/DEPA, EQUIPMENT LOAD/DISC/GTIN/GTOT/STUF/STRP/PICK/DROP,
 //                       SHIPMENT RECE/DRFT/PENA/CONF/ISSU..., IOT TEMP
-//   shipmentId          VEYRA load id (filled when matched; never taken from the payload as a VEYRA id)
-//   legId               VEYRA leg id (filled when matched)
+//   shipmentId          ORBISYNC load id (filled when matched; never taken from the payload as a ORBISYNC id)
+//   legId               ORBISYNC leg id (filled when matched)
 //   eventTime           when it happened / is expected (ISO 8601, UTC)
-//   receivedAt          when VEYRA received it
+//   receivedAt          when ORBISYNC received it
 //   location            readable place (port, terminal, city) — UN/LOCODE in brackets when known
 //   latitude, longitude only when the provider sent them; never estimated
 //   transportCall       { vesselName, vesselIMO, voyage, unLocationCode, facilityCode, modeOfTransport } or null

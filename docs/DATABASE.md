@@ -1,6 +1,6 @@
 # Database, migrations and data rules
 
-This is the one place that explains **which database Veyra uses, how data gets into it, how the schema changes, and the
+This is the one place that explains **which database Orbisync uses, how data gets into it, how the schema changes, and the
 rules behind money, time and company isolation**. Hosting steps are in [DEPLOYMENT.md](../DEPLOYMENT.md); backup and restore
 drills are in [RECOVERY.md](RECOVERY.md).
 
@@ -12,10 +12,10 @@ drills are in [RECOVERY.md](RECOVERY.md).
 | Good for | Local development, tests, a small single-company install on one server | **Production**, many companies, more than one app instance |
 | Company isolation | App-level filters only | App-level filters **and** row level security (section 6) |
 | Money | Floating point, rounded when saved | Exact `NUMERIC(18,4)` |
-| Backups | Veyra writes a daily file copy | Your database provider's backups (Railway: the PostgreSQL service's **Backups** tab); Veyra's own file backup is switched off and the platform backup endpoints answer 409 |
+| Backups | Orbisync writes a daily file copy | Your database provider's backups (Railway: the PostgreSQL service's **Backups** tab); Orbisync's own file backup is switched off and the platform backup endpoints answer 409 |
 | Tests | `npm test` | CI runs the full suite on both engines |
 
-PostgreSQL support works through `lib/postgres.js`, which translates Veyra's SQL (placeholders, SQLite date functions,
+PostgreSQL support works through `lib/postgres.js`, which translates Orbisync's SQL (placeholders, SQLite date functions,
 `INSERT OR IGNORE/REPLACE`, case-insensitive `LIKE`, types) and keeps timestamps as UTC text in the same format as before.
 One connection runs one statement at a time, like the SQLite file did; that is plenty for hundreds of companies and a
 connection pool can come later.
@@ -38,8 +38,8 @@ In short:
 ## 3. Switching to PostgreSQL (Railway)
 
 1. In the project: **New → Database → PostgreSQL**.
-2. In the Veyra service, **Variables**: add `DATABASE_URL=${{Postgres.DATABASE_URL}}` and remove `DATABASE_PATH`.
-3. If this is a **new** install, redeploy: on first start Veyra creates its tables and the first administrator from `INITIAL_ADMIN_*`. If you already have data in SQLite, do section 4 **first**.
+2. In the Orbisync service, **Variables**: add `DATABASE_URL=${{Postgres.DATABASE_URL}}` and remove `DATABASE_PATH`.
+3. If this is a **new** install, redeploy: on first start Orbisync creates its tables and the first administrator from `INITIAL_ADMIN_*`. If you already have data in SQLite, do section 4 **first**.
 4. The `/data` volume is no longer needed for the database (keep it until you have checked the app on PostgreSQL).
 5. Turn on the provider's backups, then do a restore drill ([RECOVERY.md](RECOVERY.md)).
 

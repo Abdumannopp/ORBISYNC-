@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — cold chain in the load record (Phase 5.1, see docs/API_V2.md)
+   ORBISYNC — cold chain in the load record (Phase 5.1, see docs/API_V2.md)
    The temperature range a load must stay in, the readings people record, and the stretches outside the range.
    Relies on helpers from script.js: getAuthHeaders, hasPermission, formatTimestamp.
    Readings are typed by people; there is no sensor or logger connection behind them.

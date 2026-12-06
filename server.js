@@ -390,7 +390,7 @@ app.use((req, res, next) => {
     "font-src 'self' https://fonts.gstatic.com",
     `img-src 'self' data:${paddleOn ? ' https://cdn.paddle.com' : ''}`,
     `connect-src 'self'${paddleOn ? ' https://*.paddle.com' : ''}`,
-    // 'self' only for VEYRA's own document viewer (the file route answers ?inline=1 with frame-ancestors 'self');
+    // 'self' only for ORBISYNC's own document viewer (the file route answers ?inline=1 with frame-ancestors 'self');
     // every other page still sends frame-ancestors 'none' and X-Frame-Options DENY.
     `frame-src ${paddleOn ? `${paddleFrames} 'self'` : "'self'"}`,
     "object-src 'none'",
@@ -1008,7 +1008,7 @@ async function requireShipmentRoom(tenantId) {
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    service: 'VEYRA Logistics API',
+    service: 'ORBISYNC Logistics API',
     timestamp: new Date().toISOString()
   });
 });
@@ -2351,7 +2351,7 @@ async function createBackup() {
 
 let backupTimer = null;
 function startBackups() {
-  // PostgreSQL is backed up by its provider (for example Railway's database backups), not by Veyra.
+  // PostgreSQL is backed up by its provider (for example Railway's database backups), not by Orbisync.
   if (backupTimer || process.env.BACKUP_ENABLED === 'false' || databaseIsPostgres) return;
   const check = async () => {
     try {
@@ -2740,7 +2740,7 @@ app.get('/api/inbox/:id/attachments/:fileId/file', authMiddleware, requirePermis
 });
 
 /* =========================================================
-   MAILBOX (IMAP): VEYRA reads a company's order mailbox itself
+   MAILBOX (IMAP): ORBISYNC reads a company's order mailbox itself
    ========================================================= */
 const IMAP_POLL_MINUTES = readPositiveInteger(process.env.IMAP_POLL_MINUTES, 5);
 const MAILBOX_BATCH = 20;
@@ -3063,8 +3063,8 @@ app.get('/api/shipments/:id/documents/:docId/file', authMiddleware, requirePermi
   try {
     const file = await getDocumentFile(req.user.tenantId, shipmentId, docId);
     if (!file) return res.status(404).json({ success: false, message: 'Document not found.' });
-    // ?inline=1: shown inside VEYRA's own review window (side by side with the fields). Only the checked file types
-    // (PDF, JPEG, PNG, WebP) are stored; the answer may be framed by VEYRA itself and runs no script.
+    // ?inline=1: shown inside ORBISYNC's own review window (side by side with the fields). Only the checked file types
+    // (PDF, JPEG, PNG, WebP) are stored; the answer may be framed by ORBISYNC itself and runs no script.
     if (req.query.inline === '1' && ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.mime)) {
       res.setHeader('Content-Disposition', `inline; filename="${String(file.filename).replace(/[^\w.\- ]/g, '_')}"`);
       res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -3081,7 +3081,7 @@ app.get('/api/shipments/:id/documents/:docId/file', authMiddleware, requirePermi
   }
 });
 
-// A download link for one document (stage 4). With R2 storage and files not encrypted by VEYRA, a presigned R2 URL
+// A download link for one document (stage 4). With R2 storage and files not encrypted by ORBISYNC, a presigned R2 URL
 // valid for at most 300 seconds, always "attachment" with a safe type; otherwise the server download above.
 // The company, load, document and storage key come only from the signed-in user and the database row: nothing in the
 // request names a bucket, key or company. The URL is never logged or written to the activity log.
@@ -3095,7 +3095,7 @@ app.get('/api/shipments/:id/documents/:docId/download-url', authMiddleware, requ
     res.setHeader('Cache-Control', 'private, no-store');
     const proxy = `/api/shipments/SHP-${shipmentId}/documents/${docId}/file`;
     const store = blobStoreLib.getStore();
-    // Files encrypted by VEYRA (DOCUMENT_ENCRYPTION_KEY) can only be opened by the server: they go through it.
+    // Files encrypted by ORBISYNC (DOCUMENT_ENCRYPTION_KEY) can only be opened by the server: they go through it.
     if (!store || store.kind !== 'r2' || !ref.storageKey || blobStoreLib.readKey()) return res.json({ success: true, mode: 'server', url: proxy });
     const url = store.presignGet(ref.storageKey, { filename: ref.filename, mime: ref.mime, expiresSeconds: blobStoreLib.PRESIGN_MAX_SECONDS });
     return res.json({ success: true, mode: 'presigned', url, expiresIn: blobStoreLib.PRESIGN_MAX_SECONDS });
@@ -4957,7 +4957,7 @@ function readPlanChoice(body) {
   return { plan, period, priceId };
 }
 
-// What the browser needs to open Paddle's checkout. Card details go to Paddle, never to Veyra.
+// What the browser needs to open Paddle's checkout. Card details go to Paddle, never to Orbisync.
 app.post('/api/billing/checkout', authMiddleware, requirePermission('settings:write'), async (req, res) => {
   try {
     if (!paddle.enabled()) return res.status(503).json({ success: false, message: 'Card payment is not set up on this server.' });
@@ -5136,7 +5136,7 @@ function startServer() {
   return initialize()
     .then(() => new Promise((resolve) => {
       const server = app.listen(PORT, HOST, () => {
-        console.log(`VEYRA API running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} (${isProduction ? 'production' : 'development'}, ${WEIGHT_UNIT}, ${CURRENCY}, sign-up: ${REGISTRATION_MODE}, AI: ${aiGateway.isEnabled() ? `Gemini ${aiGateway.modelName()}` : 'off'}, messaging: ${messaging.channelsOf(messaging.envConfig()).join('+') || 'per company only'}, NEXUS: ${process.env.NEXUS_ENABLED === 'false' ? 'off' : 'on'}, documents: ${storage.storage}${storage.encrypted ? ' encrypted' : ''})`);
+        console.log(`ORBISYNC API running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} (${isProduction ? 'production' : 'development'}, ${WEIGHT_UNIT}, ${CURRENCY}, sign-up: ${REGISTRATION_MODE}, AI: ${aiGateway.isEnabled() ? `Gemini ${aiGateway.modelName()}` : 'off'}, messaging: ${messaging.channelsOf(messaging.envConfig()).join('+') || 'per company only'}, NEXUS: ${process.env.NEXUS_ENABLED === 'false' ? 'off' : 'on'}, documents: ${storage.storage}${storage.encrypted ? ' encrypted' : ''})`);
         runAsSystem(() => {
           jobQueue.start();
           nexus.startSweeper();
@@ -5144,7 +5144,7 @@ function startServer() {
           startBackups();
         });
         if (!isProduction) {
-          console.warn('[VEYRA] Development mode: demo accounts with public passwords exist. Never expose this server to the internet.');
+          console.warn('[ORBISYNC] Development mode: demo accounts with public passwords exist. Never expose this server to the internet.');
         }
         resolve(server);
       });

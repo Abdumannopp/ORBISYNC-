@@ -2,7 +2,7 @@
   "name": "veyra-logistics-fullstack",
   "version": "1.0.0",
   "private": true,
-  "description": "VEYRA logistics full-stack project with backend API and dashboard UI",
+  "description": "ORBISYNC logistics full-stack project with backend API and dashboard UI",
   "main": "server.js",
   "scripts": {
     "start": "cross-env NODE_ENV=production node server.js",

@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — Trips (LTL): one truck run that carries several shipments. Screens for /api/v2/trips, see docs/API_V2.md.
+   ORBISYNC — Trips (LTL): one truck run that carries several shipments. Screens for /api/v2/trips, see docs/API_V2.md.
    - A list of trips with a load bar (how full the truck is).
    - One trip: its facts, the loads on it (cost share, deliver one by one), adding and taking off loads, and the actions
      of a trip (book, start, report a problem, add a position, take back, cancel).

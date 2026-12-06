@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1672" height="941" viewBox="0 0 1672 941" role="img" aria-labelledby="title desc">
-<title id="title">AI Command Center — Veyra</title><desc id="desc">Central command center for agents, automation, live AI operations and performance.</desc>
+<title id="title">AI Command Center — Orbisync</title><desc id="desc">Central command center for agents, automation, live AI operations and performance.</desc>
 <defs>
  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#edf2ff"/><stop offset=".48" stop-color="#f8f9ff"/><stop offset="1" stop-color="#e8e5ff"/></linearGradient>
  <linearGradient id="sidebar" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#101a39"/><stop offset="1" stop-color="#080f27"/></linearGradient>
@@ -20,7 +20,7 @@
 <rect x="0" y="0" width="244" height="941" rx="0" fill="url(#sidebar)" stroke="none" stroke-width="1" opacity="1" />
 <path d="M37 25 Q45 14 54 25 L68 47 Q73 55 66 63 Q60 70 53 63 L34 34 Q30 29 37 25 Z" fill="url(#blue)" stroke="none" stroke-width="1" opacity="1" stroke-linecap="round" stroke-linejoin="round" />
 <path d="M79 24 Q87 14 97 22 Q102 27 98 34 L77 64 Q70 73 62 66 Q56 60 62 52 Z" fill="url(#violet)" stroke="none" stroke-width="1" opacity="1" stroke-linecap="round" stroke-linejoin="round" />
-<text x="114" y="55" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="29" font-weight="750" fill="#ffffff" text-anchor="start" >Veyra</text>
+<text x="114" y="55" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="29" font-weight="750" fill="#ffffff" text-anchor="start" >Orbisync</text>
 <text x="48" y="120" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="22" font-weight="650" fill="#ecf1ff" text-anchor="start" >⌂</text>
 <text x="91" y="120" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="16" font-weight="650" fill="#c6cee8" text-anchor="start" >Dashboard</text>
 <text x="48" y="169" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="22" font-weight="650" fill="#ecf1ff" text-anchor="start" >◇</text>
@@ -47,10 +47,10 @@
 <rect x="18" y="626" width="210" height="284" rx="20" fill="#111e48" stroke="#ffffff" stroke-width="1.2" opacity="0.92" filter="url(#shadow)"/>
 <path d="M27 702 C82 654 116 722 167 673 S224 689 224 675" fill="none" stroke="#9e74ff" stroke-width="3" opacity="1" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
 <path d="M26 704 C74 674 115 719 166 690 S220 691 225 689" fill="none" stroke="#35c6ff" stroke-width="2" opacity="1" stroke-linecap="round" stroke-linejoin="round" />
-<text x="122" y="755" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="20" font-weight="750" fill="#ffffff" text-anchor="middle" >Veyra AI</text>
+<text x="122" y="755" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="20" font-weight="750" fill="#ffffff" text-anchor="middle" >Orbisync AI</text>
 <text x="122" y="783" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="13" font-weight="450" fill="#cbd6f7" text-anchor="middle" >Your logistics co-pilot</text>
 <rect x="42" y="815" width="162" height="42" rx="13" fill="#f5f6ff" stroke="#ffffff" stroke-width="1" opacity="1" />
-<text x="123.0" y="841.0" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="14" font-weight="650" fill="#26345b" text-anchor="middle" >Ask Veyra AI</text>
+<text x="123.0" y="841.0" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="14" font-weight="650" fill="#26345b" text-anchor="middle" >Ask Orbisync AI</text>
 <rect x="244" y="0" width="1428" height="70" rx="0" fill="#ffffff" stroke="none" stroke-width="1" opacity="0.34" />
 <rect x="272" y="13" width="590" height="42" rx="22" fill="#ffffff" stroke="#d9def5" stroke-width="1.2" opacity="0.76" />
 <circle cx="294" cy="34" r="7" fill="none" stroke="#4b5b85" stroke-width="2" opacity="1" />
@@ -62,9 +62,9 @@
 <circle cx="1439" cy="34" r="20" fill="url(#accent)" stroke="none" stroke-width="1" opacity="1" />
 <text x="1439" y="40" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="18" font-weight="700" fill="#ffffff" text-anchor="middle" >A</text>
 <text x="1471" y="31" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="15" font-weight="700" fill="#16213f" text-anchor="start" >Abdumannop</text>
-<text x="1471" y="49" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="12" font-weight="500" fill="#657395" text-anchor="start" >Veyra Admin</text>
+<text x="1471" y="49" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="12" font-weight="500" fill="#657395" text-anchor="start" >Orbisync Admin</text>
 <text x="278" y="112" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="31" font-weight="750" fill="#101a35" text-anchor="start" >AI Command Center</text>
-<text x="280" y="142" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="15" font-weight="450" fill="#536287" text-anchor="start" >Control, automate and scale logistics with Veyra AI.</text>
+<text x="280" y="142" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="15" font-weight="450" fill="#536287" text-anchor="start" >Control, automate and scale logistics with Orbisync AI.</text>
 <rect x="278" y="155" width="105" height="42" rx="21" fill="url(#accent)" stroke="#ffffff" stroke-width="1" opacity="0.92" />
 <text x="330.5" y="182" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="13" font-weight="650" fill="#fff" text-anchor="middle" >Overview</text>
 <rect x="393" y="155" width="110" height="42" rx="21" fill="#f5f6ff" stroke="#ffffff" stroke-width="1" opacity="0.92" />
@@ -114,7 +114,7 @@
 <rect x="720" y="215" width="400" height="360" rx="22" fill="url(#glass)" stroke="#ffffff" stroke-width="1.2" opacity="0.92" filter="url(#shadow)"/>
 <circle cx="920" cy="393" r="100" fill="url(#orb)" stroke="#ffffff" stroke-width="3" opacity="1" filter="url(#glow)"/>
 <text x="920" y="405" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="88" font-weight="850" fill="#ffffff" text-anchor="middle" >V</text>
-<text x="920" y="524" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="23" font-weight="800" fill="#182140" text-anchor="middle" >Veyra AI</text>
+<text x="920" y="524" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="23" font-weight="800" fill="#182140" text-anchor="middle" >Orbisync AI</text>
 <text x="920" y="548" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="12" font-weight="500" fill="#647394" text-anchor="middle" >Autonomous logistics intelligence</text>
 <circle cx="790" cy="285" r="26" fill="#f1ecff" stroke="#ffffff" stroke-width="2" opacity="1" />
 <text x="790" y="290" font-family="Inter, SF Pro Display, Arial, sans-serif" font-size="10" font-weight="650" fill="#7143e8" text-anchor="middle" >Plan</text>

@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — Inventory: warehouses, zones and bins, products, stock in / out / transfer / count, history, low stock and
+   ORBISYNC — Inventory: warehouses, zones and bins, products, stock in / out / transfer / count, history, low stock and
    the stock report. Screens for /api/inventory (docs/API_V1.md). Scanning uses the phone's camera through the browser's
    own BarcodeDetector where it exists; otherwise a code is typed or read by a USB scanner (it types like a keyboard).
    Relies on helpers from script.js: getAuthHeaders, hasPermission, notify. Builds everything with DOM calls.

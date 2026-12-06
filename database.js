@@ -373,7 +373,7 @@ async function createBaselineSchema() {
     ['inbox_allowed_senders', 'TEXT'],
     // Encrypted JSON (see lib/secrets.js): this company's own Twilio account.
     ['messaging_config', 'TEXT'],
-    // Encrypted JSON: the mailbox VEYRA reads orders from (IMAP). The state (position, last check) is plain JSON.
+    // Encrypted JSON: the mailbox ORBISYNC reads orders from (IMAP). The state (position, last check) is plain JSON.
     ['imap_config', 'TEXT'],
     ['imap_state', 'TEXT'],
     // Which automatic NEXUS jobs this company wants (JSON; anything missing counts as on).
@@ -3061,7 +3061,7 @@ async function getDashboardPayload(tenantId, { days = 7 } = {}) {
       delivery: latestShipment.delivery
     } : null,
     assistant: {
-      title: 'VEYRA AI Assistant',
+      title: 'ORBISYNC AI Assistant',
       prompt: 'Create a shipment for 10,000 kg dry van from Dallas to Houston'
     },
     carriers

@@ -1,7 +1,7 @@
 /* =========================================================
-   Paddle Billing: card payments for Veyra plans.
-   - The browser opens Paddle's own checkout (Paddle.js); card details never touch Veyra.
-   - Paddle tells Veyra what happened through a signed webhook; only that changes a plan.
+   Paddle Billing: card payments for Orbisync plans.
+   - The browser opens Paddle's own checkout (Paddle.js); card details never touch Orbisync.
+   - Paddle tells Orbisync what happened through a signed webhook; only that changes a plan.
    - With an API key, admins can open Paddle's billing portal and switch plans.
    Everything is off until the keys are set (see .env.example).
    ========================================================= */
@@ -84,7 +84,7 @@ function tenantFromReference(customData, secret) {
   return crypto.timingSafeEqual(expected, Buffer.from(sig, 'hex')) ? Number(id) : null;
 }
 
-// Paddle subscription status → Veyra plan status.
+// Paddle subscription status → Orbisync plan status.
 function mapStatus(status) {
   if (status === 'active' || status === 'trialing') return 'active';
   if (status === 'past_due') return 'past_due';
@@ -92,7 +92,7 @@ function mapStatus(status) {
   return null;
 }
 
-// Reads a subscription.* webhook into what Veyra stores. Returns null when it is not about a plan.
+// Reads a subscription.* webhook into what Orbisync stores. Returns null when it is not about a plan.
 function readSubscriptionEvent(event) {
   if (!event || typeof event !== 'object' || !String(event.event_type || '').startsWith('subscription.')) return null;
   const data = event.data || {};

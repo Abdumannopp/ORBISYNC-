@@ -7,7 +7,7 @@ truth* below wins, and the other should only link to it.
 
 | Document | What it is for |
 |---|---|
-| [README.md](../README.md) | What Veyra is and does, the honest status, quick start, links. Short on purpose. |
+| [README.md](../README.md) | What Orbisync is and does, the honest status, quick start, links. Short on purpose. |
 | [docs/GLOBAL_ROADMAP.md](GLOBAL_ROADMAP.md) | What has been built (phases 1 to 6), what is left, and the rules every step follows. |
 
 ## 2. Installing and running
@@ -19,7 +19,7 @@ truth* below wins, and the other should only link to it.
 | [docs/FRONTEND.md](FRONTEND.md) | The screen: vanilla pages and the React pages (Shipments, AI Command Center), how they share the router, rollback, building. |
 | [docs/RECOVERY.md](RECOVERY.md) | The restore drill and the load test: how to prove a backup works and how many people the system carries. |
 
-## 3. Using Veyra
+## 3. Using Orbisync
 
 | Document | What it is for |
 |---|---|
@@ -75,7 +75,7 @@ truth* below wins, and the other should only link to it.
 | What are the endpoints and who may call them? | API_V1.md / API_V2.md | link to it |
 | Is it security reviewed? | SECURITY.md | say "see SECURITY.md" (the README front-page banner is the one allowed short copy) |
 | What is done and what is left? | GLOBAL_ROADMAP.md | link to it |
-| How does a person do their job in Veyra? | USER_GUIDE.md | link to it |
+| How does a person do their job in Orbisync? | USER_GUIDE.md | link to it |
 
 ## Keeping the documents true
 

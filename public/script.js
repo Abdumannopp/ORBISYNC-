@@ -1013,7 +1013,7 @@ async function loadIntegrationsPanel() {
       integrationRow('Order mailbox (IMAP)', status.mailbox.configured,
         status.mailbox.configured
           ? `${status.mailbox.user} on ${status.mailbox.host} · ${status.mailbox.lastError ? `last check failed: ${status.mailbox.lastError}` : (status.mailbox.lastCheckedAt ? `checked ${formatTimestamp(status.mailbox.lastCheckedAt)}, ${status.mailbox.lastImported || 0} new` : 'not checked yet')} · every ${status.mailbox.pollMinutes} min`
-          : 'Connect a mailbox and VEYRA reads orders from it by itself. No forwarding set-up needed.',
+          : 'Connect a mailbox and ORBISYNC reads orders from it by itself. No forwarding set-up needed.',
         admin ? button(status.mailbox.configured ? 'Change' : 'Connect', () => toggleMailboxForm(status.mailbox)) : null),
       integrationRow('Map (distance, off-route)', status.map.enabled,
         status.map.enabled ? `OpenStreetMap services · a truck more than ${status.map.offRouteKm} km from the road is flagged (needs GPS) · live traffic: ${status.map.traffic ? 'on (TomTom)' : 'off'}` : 'Off. Set GEO_PROVIDER=osm on the server to add road distance and off-route warnings. Place names of loads are then sent to OpenStreetMap services.'),
@@ -1021,7 +1021,7 @@ async function loadIntegrationsPanel() {
       integrationRow('SMS / WhatsApp (RELAY)', messagingChannels.length > 0,
         messagingChannels.length
           ? `${messagingChannels.join(' + ').toUpperCase()} through ${messagingSourceText[status.messaging.source] || 'Twilio'}${status.messaging.accountHint ? ` (${status.messaging.accountHint})` : ''} · delivery reports (delivered / read): ${status.messaging.deliveryReports ? 'on' : 'off — set PUBLIC_URL on the server'}`
-          : 'Drafts work and can be copied. To send from VEYRA, connect your Twilio account.',
+          : 'Drafts work and can be copied. To send from ORBISYNC, connect your Twilio account.',
         admin ? button(status.messaging.source === 'company' ? 'Change' : 'Connect Twilio', () => toggleMessagingForm(status.messaging)) : null),
       integrationRow('Email inbox', status.inbox.configured,
         status.inbox.configured ? `Orders emailed to your inbox address become tasks; attached files (up to ${status.inbox.maxFiles} per email) go to the load · ${status.inbox.allowedSenders.length ? `${status.inbox.allowedSenders.length} allowed sender(s)` : 'any sender allowed'}` : 'Create an address and point your email provider at it.',
@@ -1192,7 +1192,7 @@ function bindIntegrationForms() {
     submit.disabled = false;
   });
   document.getElementById('messagingRemove')?.addEventListener('click', async () => {
-    if (!window.confirm('Remove your Twilio account from VEYRA? Sending will stop.')) return;
+    if (!window.confirm('Remove your Twilio account from ORBISYNC? Sending will stop.')) return;
     try {
       const response = await fetch('/api/settings/messaging', { method: 'DELETE', headers: getAuthHeaders() });
       if (!response.ok) throw new Error((await response.json()).message || 'Could not remove');
@@ -1246,7 +1246,7 @@ function bindIntegrationForms() {
     }
   });
   document.getElementById('mailboxRemove')?.addEventListener('click', async () => {
-    if (!window.confirm('Disconnect the mailbox? VEYRA stops reading it.')) return;
+    if (!window.confirm('Disconnect the mailbox? ORBISYNC stops reading it.')) return;
     await fetch('/api/settings/imap', { method: 'DELETE', headers: getAuthHeaders() });
     mailboxForm.classList.add('hidden');
     loadIntegrationsPanel();
@@ -1408,7 +1408,7 @@ async function loadCompaniesPanel() {
   }
 }
 
-// The platform owner sets each company's plan and status (payment happens outside Veyra for now).
+// The platform owner sets each company's plan and status (payment happens outside Orbisync for now).
 function companyPlanControls(tenant) {
   const box = createTextElement('div', 'company-plan');
   const makeSelect = (label, options, value) => {
@@ -2008,7 +2008,7 @@ async function renderMessageList(shipmentId) {
       item.append(createTextElement('span', 'timeline-marker'), content);
       return item;
     });
-    if (!items.length) items.push(createTextElement('p', 'muted', 'No messages sent from VEYRA for this load yet.'));
+    if (!items.length) items.push(createTextElement('p', 'muted', 'No messages sent from ORBISYNC for this load yet.'));
     list.replaceChildren(...items);
   } catch (_) {
     list.replaceChildren(createTextElement('p', 'muted', 'Messages unavailable.'));

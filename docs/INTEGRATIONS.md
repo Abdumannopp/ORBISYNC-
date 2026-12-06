@@ -9,13 +9,13 @@ on PostgreSQL), not from live trials. If you try an integration with the real se
 
 | Status | Meaning |
 |---|---|
-| **Working** | Runs inside Veyra, needs no outside service, and is covered by the automated tests. |
+| **Working** | Runs inside Orbisync, needs no outside service, and is covered by the automated tests. |
 | **Partial** | Works, but only in part: it needs set-up by you, accepts one fixed format, or the data is typed by a person. The limit is written next to it. |
 | **Test mode** | The code and its automated tests exist, but it has **only been checked against fake responses**. It has never been tried against the real service. Try it with a test or sandbox account first, and check the first results yourself. |
 | **In development** | Being built right now. |
-| **Not connected** | Not in Veyra. People type the data in. |
+| **Not connected** | Not in Orbisync. People type the data in. |
 
-Nothing in Veyra is labelled "production-proven against a real provider". That status does not exist yet for any outside
+Nothing in Orbisync is labelled "production-proven against a real provider". That status does not exist yet for any outside
 service.
 
 ## Built in (no outside service)
@@ -25,7 +25,7 @@ service.
 | Loads, carriers, dispatch, margins, analytics, quotes, billing records, activity log | Working | Core application. |
 | Multi-leg orders (road, ocean, air, rail, warehouse, last mile), handovers, per-leg prices and payments | Working | Everything is typed by people. |
 | Trips (LTL), cost split by weight, pooling suggestions | Working | |
-| Ocean, air and rail identifiers: container (ISO 6346), AWB, wagon number checks; air chargeable weight | Working | **Format checks only** (check digits, lists of codes). Veyra does not look the numbers up anywhere. |
+| Ocean, air and rail identifiers: container (ISO 6346), AWB, wagon number checks; air chargeable weight | Working | **Format checks only** (check digits, lists of codes). Orbisync does not look the numbers up anywhere. |
 | Delays and handover risk | Working | Compares the plan with the ETAs people enter. |
 | Cold chain (temperature readings and excursions) | Partial | Readings are typed by people. No sensor or logger is connected. |
 | Warehouse receipts, storage days and charges | Partial | Typed by warehouse staff. No warehouse system (WMS) is connected. |
@@ -47,7 +47,7 @@ service.
 | **Gmail / Outlook sign-in** (OAuth APIs) | Reads mail without an app password | Test mode | OAuth flow and mail reading with fake Google / Microsoft services | Needs your own Google / Microsoft apps. **Google asks for a security review** before apps that read mail can be used by outside accounts. | Not yet | mail-api-traffic |
 | **Map** (Nominatim, OSRM) | Road distance and off-route warnings | Test mode | With a fake map service | `GEO_PROVIDER=osm`. The public servers are for light use only; place names of loads are sent to them. | Not yet | map-market, tracking |
 | **Live traffic** (TomTom) | Delays for trucks on the road | Test mode | With a fake traffic service | `TRAFFIC_PROVIDER=tomtom`, `TOMTOM_API_KEY`. | Not yet | mail-api-traffic |
-| **GPS positions (TRACE)** | Receives positions from a GPS provider and matches them to loads by truck plate | Partial | The receiving address, token, plate matching and rate limits, with simulated posts | Veyra accepts **its own JSON format** only. The provider (or Zapier / Make) must be able to post it. No provider-specific adapter exists. | Not yet | agents, map-market, tracking |
+| **GPS positions (TRACE)** | Receives positions from a GPS provider and matches them to loads by truck plate | Partial | The receiving address, token, plate matching and rate limits, with simulated posts | Orbisync accepts **its own JSON format** only. The provider (or Zapier / Make) must be able to post it. No provider-specific adapter exists. | Not yet | agents, map-market, tracking |
 | **Card payments** (Paddle) | Plans, checkout, invoices, plan changes, portal | Test mode | Signed webhooks, ordering, tampering, plan switching and the portal, with a fake Paddle API | Start in Paddle's **sandbox**; Paddle must approve your website before live use. | Not yet | paddle, signup |
 | **Document storage** (Cloudflare R2) | Keeps document files in an encrypted bucket | Test mode | Request signing against AWS's published example, and upload / download / delete against a fake bucket. AES-256-GCM encryption is tested directly. | Optional. The default is the database. See "Where document files are kept" in [DEPLOYMENT.md](../DEPLOYMENT.md). | Not yet | document-storage |
 | **Container tracking: DCSA Track & Trace** (standard event model, stage 3) | Receives a carrier's or platform's DCSA T&T events (shipment, transport, equipment, IoT/reefer) and maps them to one internal event | Test mode | Mapping, signature (HMAC, constant-time, rotation), unknown key, a `tenantId` in the body being ignored, duplicates, out-of-order events, multi-leg matching, retry and dead-letter, all with synthetic payloads | `TRACKING_DCSA_ENABLED=true`, then each company connects it (signing secret). Header `Notification-Signature: sha256=<hex>` **from our reading of DCSA T&T 2.2: the docs could not be fetched while this was built — check with your DCSA publisher.** | Not yet | tracking-providers |
@@ -63,7 +63,7 @@ No integration is being built right now. Unfinished work, including trying every
 
 ## Not connected
 
-Veyra has **no live connection** to any of these. People type the data in, and the documents and screens are built around
+Orbisync has **no live connection** to any of these. People type the data in, and the documents and screens are built around
 that:
 
 - ocean carriers and shipping lines (bookings, B/L) and ports. Container tracking has adapters in **Test mode** (DCSA, Terminal49, ShipsGo; off by default, see above), not a live connection;
@@ -80,7 +80,7 @@ Tell customers this plainly. Do not describe any of the above as integrated.
 
 ## Real-service trial plan (roadmap item O-2)
 
-Fake services prove that Veyra's own code does what it should; they do not prove the real service answers the same way.
+Fake services prove that Orbisync's own code does what it should; they do not prove the real service answers the same way.
 Each trial below uses a **test or sandbox account and test data only**, on a staging copy (never production data or real
 customers). Keys go only into the host's variables (Railway → Variables), never into chat, email or the code.
 **Until a trial has a "Passed" row in the log below, the status stays "Test mode" and the integration must not be described
@@ -95,7 +95,7 @@ as ready.**
 | Gmail / Outlook (OAuth) | Your own Google Cloud and Microsoft Entra apps, the redirect address registered, `PUBLIC_URL` | 1. Connect a test Gmail and a test Outlook account. 2. Send an order email to each. 3. Disconnect. | The emails arrive as tasks; only a refresh token is stored; disconnecting stops the reading. (Google may ask for a security review before outside accounts can use the app.) |
 | Map (Nominatim, OSRM) | `GEO_PROVIDER=osm`; for more than light use, your own servers | Open five loads on real lanes (e.g. Tashkent → Almaty). | Road distances are plausible; an off-route position gives a warning |
 | Live traffic (TomTom) | A TomTom developer key, the map on | Put a load In Transit with a GPS position on a busy road. | A traffic delay is shown, and cached for 30 minutes per lane |
-| GPS positions | A GPS provider (or Zapier / Make) that can post Veyra's JSON format, a company GPS token | Send positions for a test truck plate for one hour. | Positions land on the right load, at most one per `GPS_MIN_INTERVAL_MINUTES` |
+| GPS positions | A GPS provider (or Zapier / Make) that can post Orbisync's JSON format, a company GPS token | Send positions for a test truck plate for one hour. | Positions land on the right load, at most one per `GPS_MIN_INTERVAL_MINUTES` |
 | Card payments (Paddle) | A Paddle **sandbox** account, the price ids, client token, webhook secret | 1. Pay for a plan with a Paddle test card. 2. Switch plan. 3. Cancel. 4. Let a test payment fail. | The plan becomes Active within seconds; the switch and the cancel are reflected; a failed payment locks adding new loads |
 | Document storage (Cloudflare R2) | A private bucket, a token for that bucket only, the six variables, the encryption key saved in a password manager | Follow "Setting up R2, step by step" in [DEPLOYMENT.md](../DEPLOYMENT.md), then run `npm run restore:drill` against a copy. | The start-up line says `documents: r2 encrypted`; the upload appears in the bucket encrypted; the download is the same file; the drill reads documents from R2 |
 
@@ -126,7 +126,7 @@ One row per trial. Change an integration's status in the tables above only after
   container nor a reference, is refused, never guessed.
 - **One adapter interface** (`integrations/tracking/index.js`): `verify()` and `parse()` per provider (`dcsa.js`,
   `terminal49.js`, `shipsgo.js`). A provider payload is **never** written to a load as a status.
-- **Webhook** `POST /api/integrations/tracking/:provider/webhook?key=trk_...` (or header `X-Veyra-Webhook-Key`). The
+- **Webhook** `POST /api/integrations/tracking/:provider/webhook?key=trk_...` (or header `X-Orbisync-Webhook-Key`). The
   company is found **only** from its webhook key (48 random hex characters; only its hash is stored); any `tenantId`
   in the body is ignored. The signature is checked over the raw bytes in constant time; after a rotation the previous
   secret is accepted for `TRACKING_SECRET_GRACE_HOURS`. Rate limits per key and per address. The route only checks,

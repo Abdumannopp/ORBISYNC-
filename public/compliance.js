@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — customs and dangerous goods in the load record (Phase 6.1, see docs/API_V2.md)
+   ORBISYNC — customs and dangerous goods in the load record (Phase 6.1, see docs/API_V2.md)
    Relies on helpers from script.js: getAuthHeaders, hasPermission, formatTimestamp, notify.
    Entered by people; no customs system is connected. The checks are format checks, not legal advice.
    ========================================================= */

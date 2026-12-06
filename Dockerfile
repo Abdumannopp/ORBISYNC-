@@ -1,4 +1,4 @@
-# Veyra production image. Node 22 includes SQLite (node:sqlite), so nothing is compiled.
+# Orbisync production image. Node 22 includes SQLite (node:sqlite), so nothing is compiled.
 FROM node:22-bookworm-slim
 
 WORKDIR /app

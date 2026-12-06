@@ -1,5 +1,5 @@
 /* =========================================================
-   VEYRA — three actions for people (stage 2)
+   ORBISYNC — three actions for people (stage 2)
    1. Analyse document
       · a document on a load → VAULT reads it and compares it with the load / leg (POST /api/ai/reviews kind "vault")
       · an order text or email → FLOW makes a draft for a NEW load (kind "flow"); the draft opens in the New Shipment

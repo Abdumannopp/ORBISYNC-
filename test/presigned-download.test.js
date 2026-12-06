@@ -164,7 +164,7 @@ test('another company, a guessed id or a wrong load gets nothing', async () => {
   assert.equal((await call(null, 'GET', `/api/shipments/${load.id}/documents/${doc.id}/download-url`)).status, 401, 'signed in only');
 });
 
-test('files encrypted by VEYRA, or kept in the database, use the server download instead', async () => {
+test('files encrypted by ORBISYNC, or kept in the database, use the server download instead', async () => {
   process.env.DOCUMENT_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
   try {
     const res = await json(admin, 'GET', `/api/shipments/${load.id}/documents/${doc.id}/download-url`);

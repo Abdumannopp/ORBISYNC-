@@ -90,7 +90,7 @@ There is deliberately no environment switch that turns 2FA off for everyone.
 
 ## 3. Not covered here
 
-- **An external security review** (penetration test) by an independent specialist: see [SECURITY.md](SECURITY.md), section 3. Veyra's own tests check the
+- **An external security review** (penetration test) by an independent specialist: see [SECURITY.md](SECURITY.md), section 3. Orbisync's own tests check the
   rules (company isolation, permissions, input checks) but are no substitute.
 - Restoring Cloudflare R2: R2 does not keep old versions by default; keep a copy of the bucket elsewhere if files
   must survive an accidental deletion.

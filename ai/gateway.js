@@ -1,4 +1,4 @@
-// AI Gateway: the only place VEYRA talks to a language model. Every rule that protects money and data is enforced
+// AI Gateway: the only place ORBISYNC talks to a language model. Every rule that protects money and data is enforced
 // HERE, so a new endpoint or agent cannot skip it:
 //
 // 1. Consent: a company's data goes to the outside provider only after its administrator agreed (tenants.ai_external_consent),

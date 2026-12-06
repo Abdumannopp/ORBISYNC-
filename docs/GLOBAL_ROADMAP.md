@@ -1,4 +1,4 @@
-# Veyra Global — delivery plan and status
+# Orbisync Global — delivery plan and status
 
 Goal: turn the FTL road-freight app into a modular, multi-transport logistics platform
 (road, ocean, air, rail, warehouse, last mile) without breaking the existing FTL workflow.

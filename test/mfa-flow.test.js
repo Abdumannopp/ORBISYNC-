@@ -104,7 +104,7 @@ test('setup needs the password, a good first code turns it on, the key is stored
   const setup = await call(phone, 'POST', '/api/me/mfa/setup', { currentPassword: PASSWORD });
   assert.equal(setup.status, 201);
   assert.match(setup.body.secret, /^[A-Z2-7]{32}$/);
-  assert.ok(setup.body.otpauthUrl.startsWith('otpauth://totp/Veyra:m2%40a.example?secret='), setup.body.otpauthUrl);
+  assert.ok(setup.body.otpauthUrl.startsWith('otpauth://totp/Orbisync:m2%40a.example?secret='), setup.body.otpauthUrl);
   assert.ok(setup.body.qrSvg.startsWith('<svg') && !/<script|href=/i.test(setup.body.qrSvg));
   assert.equal((await call(phone, 'GET', '/api/me/mfa')).body.mfa.pending, true);
 

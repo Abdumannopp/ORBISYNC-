@@ -1,4 +1,4 @@
-# AI: how VEYRA uses a language model, and the rules around it
+# AI: how ORBISYNC uses a language model, and the rules around it
 
 This page is the **source of truth** for how the AI agents (FLOW, VAULT) use the outside model. How ready the AI
 integration is (it is still **Test mode**: not yet tried with a real provider account and real documents) is kept in
@@ -6,7 +6,7 @@ integration is (it is still **Test mode**: not yet tried with a real provider ac
 
 ## 0. The provider: Google Gemini only
 
-VEYRA uses **one** AI provider: **Google Gemini** (Gemini API), model **`gemini-2.5-flash-lite`**. Other providers
+ORBISYNC uses **one** AI provider: **Google Gemini** (Gemini API), model **`gemini-2.5-flash-lite`**. Other providers
 (OpenRouter, OpenAI, Anthropic) are not supported; their settings are ignored.
 
 | Setting | What it is | Default |

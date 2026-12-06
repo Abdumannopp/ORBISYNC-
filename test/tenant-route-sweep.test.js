@@ -76,7 +76,8 @@ function fill(route, source = ids) {
       'POST /api/admin/shipments/:id/dispatch': 'freshShipment',
       'POST /api/v2/stops/:id/fail': 'stop2', 'POST /api/v2/stops/:id/retry': 'stop2', 'DELETE /api/v2/stops/:id': 'stop3',
       'POST /api/inbox/:id/dismiss': 'inbox2',
-      'POST /api/invoices/:id/approve': 'invoiceToApprove', 'POST /api/invoices/:id/cancel': 'invoiceToCancel', 'POST /api/invoices/:id/send': 'invoiceToSend'
+      'POST /api/invoices/:id/approve': 'invoiceToApprove', 'POST /api/invoices/:id/cancel': 'invoiceToCancel', 'POST /api/invoices/:id/send': 'invoiceToSend',
+      'POST /api/inventory/reservations/:id/release': 'reservationToRelease', 'POST /api/inventory/reservations/:id/fulfil': 'reservationToFulfil'
     };
     const special = perRoute[route] && before !== 'attachments' ? perRoute[route] : before === 'legs' && rest.startsWith('stops') ? 'lastMileLeg' : before === 'legs' && rest.startsWith('warehouse') ? 'warehouseLeg' : null;
     const key = special || {
@@ -153,6 +154,12 @@ async function makeData(cookie, tenantId, tag) {
   await created(await json(cookie, 'POST', `/api/admin/shipments/${own.dispatchedShipment}/dispatch`, { carrierId: Number(dispatchCarrier), rate: 900 }), 'dispatch');
   own.warehouse = (await created(await json(cookie, 'POST', '/api/inventory/warehouses', { code: 'WH-1', name: tag }), 'warehouse')).warehouse.id;
   own.product = (await created(await json(cookie, 'POST', '/api/inventory/products', { sku: 'sku-1', name: tag }), 'product')).product.id;
+  // Stock on a shelf and two reservations of it: one to release, one to ship.
+  const shelf = (await created(await json(cookie, 'POST', `/api/inventory/warehouses/${own.warehouse}/locations`, { code: 'R-01' }), 'shelf')).location.id;
+  await created(await json(cookie, 'POST', '/api/inventory/movements', { kind: 'in', productId: own.product, toLocationId: shelf, quantity: 10, idempotencyKey: `sweep-in-${tenantId}` }), 'stock in');
+  for (const name of ['reservationToRelease', 'reservationToFulfil']) {
+    own[name] = (await created(await json(cookie, 'POST', '/api/inventory/reservations', { productId: own.product, locationId: shelf, quantity: 2, idempotencyKey: `sweep-${name}-${tenantId}` }), name)).reservation.id;
+  }
   own.user = (await created(await json(cookie, 'POST', '/api/admin/users', { name: tag, email: `op-${tenantId}@sweep.example`, password: 'sweep-op-pass-12', role: 'operator' }), 'user')).user.id;
   await login(`op-${tenantId}@sweep.example`, 'sweep-op-pass-12'); // gives the operator a session to revoke
   own.adminEmail = tag === MARK ? 'anna@sweep-a.example' : 'bob@sweep-b.example';
@@ -258,6 +265,8 @@ const BODIES = {
   'PATCH /api/inventory/warehouses/:id': () => ({ name: 'HACKED' }),
   'POST /api/inventory/warehouses/:id/locations': () => ({ code: 'A-01-01' }),
   'PATCH /api/inventory/products/:id': () => ({ name: 'HACKED' }),
+  'POST /api/inventory/reservations/:id/release': () => ({ reason: 'HACKED' }),
+  'POST /api/inventory/reservations/:id/fulfil': () => ({ reason: 'HACKED' }),
   'PUT /api/invoices/:id': () => ({ customer: { name: 'HACKED' }, currency: 'USD', lines: [{ description: 'HACKED', quantity: '2', unitPrice: '1' }] }),
   'POST /api/invoices/:id/cancel': () => ({ reason: 'HACKED' }),
   'POST /api/invoices/:id/send': () => ({ channel: 'manual', note: 'HACKED' }),

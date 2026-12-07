@@ -7,7 +7,7 @@
    fetchDashboardData, loadAdminConsole.
    ========================================================= */
 (function () {
-  const VIEWS = ['dashboard', 'shipments', 'trips', 'inventory', 'invoices', 'tracking', 'quotes', 'inbox', 'command', 'automation', 'carriers', 'agents', 'analytics', 'billing', 'settings'];
+  const VIEWS = ['dashboard', 'shipments', 'trips', 'inventory', 'invoices', 'tracking', 'quotes', 'inbox', 'command', 'automation', 'carriers', 'agents', 'analytics', 'reports', 'billing', 'settings'];
   const STATUS_ORDER = ['New', 'Sourcing', 'Pending Approval', 'Dispatched', 'In Transit', 'Exception', 'Delivered', 'Cancelled'];
   const STATUS_COLORS = {
     New: '#2563ff',
@@ -190,7 +190,7 @@
       document.querySelectorAll('.side-nav [data-nav]').forEach((link) => link.classList.toggle('active', link.dataset.nav === view));
       return;
     }
-    const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', invoices: 'Invoices', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI Agents', analytics: 'Analytics', billing: 'Billing', settings: 'Team & settings' };
+    const TITLES = { dashboard: 'Dashboard', shipments: 'Shipments', trips: 'Trips', invoices: 'Invoices', tracking: 'Global Tracking', quotes: 'Quotes', command: 'AI Command Center', automation: 'Automation Studio', inbox: 'Inbox & tasks', carriers: 'Carriers', agents: 'AI Agents', analytics: 'Analytics', reports: 'Reports', billing: 'Billing', settings: 'Team & settings' };
     document.title = `${TITLES[view]} | Orbisync`;
 
     document.querySelectorAll('.view[data-view]').forEach((node) => node.classList.toggle('hidden', node.dataset.view !== view));
@@ -242,6 +242,9 @@
     } else if (view === 'trips') {
       if (search) search.value = '';
       window.VeyraTrips?.render();
+    } else if (view === 'reports') {
+      if (search) search.value = '';
+      window.VeyraReports?.render();
     } else if (view === 'inventory') {
       if (search) search.value = '';
       window.VeyraInventory?.render();
@@ -2537,6 +2540,7 @@
     if (state.view === 'command') await renderCommand();
     if (state.view === 'trips') await window.VeyraTrips?.render();
     if (state.view === 'inventory') await window.VeyraInventory?.render();
+    if (state.view === 'reports') await window.VeyraReports?.render();
     if (state.view === 'invoices') await window.VeyraInvoices?.render();
     if (state.view === 'tracking') await renderTracking();
     if (state.view === 'automation') await renderStudio(true);

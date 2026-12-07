@@ -45,6 +45,21 @@ Permissions: `inventory:read` (all roles), `inventory:write` (operations, admin)
 - `GET /api/inventory/movements?productId=&warehouseId=&shipmentId=&kind=&limit=&before=`: history, newest first (`next` is the cursor for older ones).
 - `GET /api/inventory/low-stock`; `GET /api/inventory/report?warehouseId=&format=csv`.
 
+## Reports (permission `analytics:read`; money reports also `shipments:finance`)
+
+Read only. Nothing is written except an audit entry when a CSV is downloaded. Always the caller's own company: there is no company parameter, and the platform owner sees only their own sign-in's company, never another company's money.
+
+| Call | What it does |
+| --- | --- |
+| `GET /api/reports` | The report names this person may open: `overview`, `customers`, `carriers`, `lanes`, `receivables`, `operations`, `warehouse`. |
+| `GET /api/reports/:name?from=YYYY-MM-DD&to=YYYY-MM-DD` | One report as `{ report }`: `period`, `currency`, `columns`, `rows`, `totals`, optional `details`, `formulas`, `notes`, `foreignCurrencies`. Default period is the last 30 days; at most two years. `receivables` ignores the period (it is what is owed today). `warehouse` needs `inventory:read` and the inventory module. |
+| `...&format=csv` | The same report as a spreadsheet-safe CSV (UTF-8 with byte-order mark; cells that start with `=`, `+`, `-`, `@` are neutralised). Logged as `reports.exported`. |
+
+How the numbers are made (also returned with every report, and written under every CSV):
+- Revenue is the customer price of loads Delivered in the period. Carrier cost is the carrier price (for loads with several legs, the sum of the delivered legs when every leg is priced in one currency).
+- Gross margin counts only loads that have both numbers; `coverage` says what share of loads that is. Loads in another currency are listed in `foreignCurrencies` and never converted. This is a gross margin, not profit: there is no expense data.
+- The formulas have not yet been confirmed by an accountant, and every report says so.
+
 ## AI agents and integrations
 
 | Agent | What it does | Needs |

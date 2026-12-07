@@ -3669,6 +3669,8 @@ app.get('/api/me', authMiddleware, async (req, res) => {
 require('./lib/mfa-routes').register(app, { authMiddleware, requirePermission, passwordLimiter, audit, sendError, getClientIp, getUserPasswordHash });
 // Warehouse inventory (stock in/out/transfer/count, catalogue, reports): lib/inventory-routes.js.
 require('./lib/inventory-routes').register(app, { authMiddleware, requirePermission, requireModule, hasPermission, audit, sendError });
+// Reports v2 (money, operations, warehouse; read only; CSV): lib/report-routes.js.
+require('./lib/report-routes').register(app, { authMiddleware, requirePermission, requireModule, hasPermission, audit, sendError });
 // Invoices: drafts, approval with a per-company number, PDF, sending a private link by SMS/WhatsApp, history.
 const invoiceLinkLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyGenerator: (req) => `invoice-link:${getClientIp(req)}`, message: 'Too many requests.' });
 require('./lib/invoice-routes').register(app, {

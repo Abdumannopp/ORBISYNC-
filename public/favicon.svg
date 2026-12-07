@@ -1,9 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="veyraBlue" x1="8" y1="10" x2="112" y2="118" gradientUnits="userSpaceOnUse"><stop stop-color="#39D7FF"/><stop offset="0.48" stop-color="#176BFF"/><stop offset="1" stop-color="#2438D9"/></linearGradient>
-    <linearGradient id="veyraViolet" x1="78" y1="117" x2="174" y2="4" gradientUnits="userSpaceOnUse"><stop stop-color="#283BE8"/><stop offset="0.48" stop-color="#7548FF"/><stop offset="1" stop-color="#C69BFF"/></linearGradient>
-    <linearGradient id="veyraFold" x1="57" y1="55" x2="131" y2="105" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" stop-opacity="0.72"/><stop offset="0.5" stop-color="#B8EFFF" stop-opacity="0.24"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="#0b0e33"/><g transform="translate(6 13) scale(.245)"><g transform="translate(8 8)" fill="none">
-    <path d="M5.5 9.5C25.3-1.2 45.4 5.1 56.9 27.1L91.2 92.5C97.9 105.3 110.1 108.6 122.3 98.8C111.1 119.5 89.5 130.3 70.1 120.2C61.4 115.7 55.1 105.9 49.3 94.7L5.5 9.5Z" fill="url(#veyraBlue)"/>
-    <path d="M77.2 121.6C94.9 111.4 108.7 93.9 120.9 72.7L150.5 21.4C160.1 4.8 178.1 1.3 194.1 9.2L139.1 106.2C125.4 130.4 103.4 143.2 83.1 133.1C76.7 129.9 71.9 125.9 67.9 120.4C71.1 122.2 74.2 122.5 77.2 121.6Z" fill="url(#veyraViolet)"/>
-    <path d="M53.5 84.1C64.6 105.2 81.8 111.8 99.2 103.4C108.1 99.1 115.1 91.1 121.2 80.7C112.9 99.4 101.6 114.9 88.7 121.4C76.5 127.5 63.5 120.2 56.3 106.3L45.8 85.9C48.7 87.1 51.2 86.6 53.5 84.1Z" fill="url(#veyraFold)"/>
-    <path d="M13.5 14.5C28.2 8.3 40.4 13.9 49.5 31.3" stroke="#FFFFFF" stroke-opacity="0.52" stroke-width="2.2" stroke-linecap="round"/>
-    <path d="M151.7 22.4C160.2 9.5 173.8 6 185.4 11.3" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="2.2" stroke-linecap="round"/>
-  </g></g></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">ORBISYNC icon</title>
+  <desc id="desc">A metallic orbital planet inside a dark rounded square.</desc>
+  
+<defs>
+  <linearGradient id="tile" x1="0" y1="0" x2="0.9" y2="1">
+    <stop offset="0" stop-color="#303747"/>
+    <stop offset="0.38" stop-color="#121824"/>
+    <stop offset="1" stop-color="#03060c"/>
+  </linearGradient>
+  <linearGradient id="tileEdge" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#aeb8cb" stop-opacity=".55"/>
+    <stop offset=".35" stop-color="#778296" stop-opacity=".12"/>
+    <stop offset="1" stop-color="#00040b" stop-opacity=".45"/>
+  </linearGradient>
+  <radialGradient id="planet" cx="31%" cy="20%" r="80%">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset=".18" stop-color="#e7ebf3"/>
+    <stop offset=".42" stop-color="#aeb8ca"/>
+    <stop offset=".72" stop-color="#566174"/>
+    <stop offset=".92" stop-color="#252e3e"/>
+    <stop offset="1" stop-color="#111826"/>
+  </radialGradient>
+  <radialGradient id="planetGlow" cx="28%" cy="18%" r="55%">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".9"/>
+    <stop offset=".35" stop-color="#ffffff" stop-opacity=".22"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="ring" x1="0" y1="0" x2="1" y2=".3">
+    <stop offset="0" stop-color="#7f8da5"/>
+    <stop offset=".19" stop-color="#f7f9ff"/>
+    <stop offset=".48" stop-color="#b8c2d3"/>
+    <stop offset=".72" stop-color="#ffffff"/>
+    <stop offset="1" stop-color="#6b7891"/>
+  </linearGradient>
+  <linearGradient id="ringBack" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#59667d" stop-opacity=".12"/>
+    <stop offset=".5" stop-color="#dce4f2" stop-opacity=".85"/>
+    <stop offset="1" stop-color="#77859f" stop-opacity=".22"/>
+  </linearGradient>
+  <filter id="tileShadow" x="-25%" y="-25%" width="150%" height="160%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="8" result="blur"/>
+    <feOffset dy="8" result="offset"/>
+    <feComponentTransfer><feFuncA type="linear" slope=".24"/></feComponentTransfer>
+    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <filter id="starGlow" x="-150%" y="-150%" width="400%" height="400%">
+    <feGaussianBlur stdDeviation="3" result="b"/>
+    <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <clipPath id="planetClip"><circle cx="256" cy="257" r="132"/></clipPath>
+</defs>
+<g filter="url(#tileShadow)">
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#tile)"/>
+  <rect x="8.8" y="8.8" width="494.4" height="494.4" rx="111" fill="none" stroke="url(#tileEdge)" stroke-width="2"/>
+</g>
+<!-- Orbital path behind the planet -->
+<ellipse cx="256" cy="257" rx="218" ry="79" transform="rotate(-24 256 257)"
+         fill="none" stroke="url(#ringBack)" stroke-width="17" opacity=".88"/>
+<!-- Metallic planet -->
+<circle cx="256" cy="257" r="132" fill="url(#planet)"/>
+<g clip-path="url(#planetClip)">
+  <ellipse cx="213" cy="194" rx="111" ry="92" fill="url(#planetGlow)"/>
+  <path d="M132 285 C158 365 265 412 349 350 C310 394 219 408 157 358 C137 340 128 313 132 285Z"
+        fill="#060b14" opacity=".27"/>
+  <ellipse cx="214" cy="151" rx="76" ry="22" fill="#fff" opacity=".15" transform="rotate(-27 214 151)"/>
+</g>
+<!-- Front section of the orbit, drawn as a tapered metallic ribbon -->
+<path d="M43 320
+         C103 375 285 330 449 163
+         C419 221 355 277 283 319
+         C174 383 83 369 43 320 Z"
+      fill="url(#ring)"/>
+<path d="M48 318 C126 367 313 307 439 174"
+      fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity=".68"/>
+<!-- Four-point glint -->
+<path d="M414 83 C419 111 425 117 452 122 C425 127 419 133 414 161 C409 133 403 127 376 122 C403 117 409 111 414 83Z"
+      fill="#f9fbff" filter="url(#starGlow)"/>
+
+</svg>

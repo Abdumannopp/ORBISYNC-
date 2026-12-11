@@ -47,6 +47,7 @@ jobs:
       LOAD_STAGE_SECONDS: ${{ inputs.stage_seconds || '20' }}
       LOAD_TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgres://postgres:veyra@localhost:5432/veyra' || '' }}
       LOAD_REPORT: load-test-report-${{ matrix.database }}.json
+      LOAD_PROFILE: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

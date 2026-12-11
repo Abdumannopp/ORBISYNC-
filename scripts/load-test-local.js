@@ -6,7 +6,7 @@
 //     LOAD_STAGE_SECONDS     length of each stage (default 20)
 //     LOAD_SEED_SHIPMENTS    loads created before the test (default 300)
 //     LOAD_ACCOUNTS          dispatcher accounts the simulated people share (default 40)
-//     LOAD_WRITE_SHARE       share of requests that write (a location update), 0..1 (default 0.1)
+//     LOAD_WRITE_SHARE       share of requests that write (a change to a load's reference), 0..1 (default 0.1)
 //     LOAD_LOGIN_BURST       people signing in at the same moment (default 30; 0 = skip)
 //     LOAD_OFFICE_PEOPLE     people behind one office internet address, each clicking every 3 s, against the
 //                            DEFAULT request limit (default 15; 0 = skip). Shows when "Too many requests" starts.
@@ -14,6 +14,8 @@
 //     LOAD_TEST_DATABASE_URL a PostgreSQL address to run on instead of SQLite (a test database: it gets demo data)
 //     LOAD_GATE_USERS        the stage that must pass (default 50); LOAD_MAX_ERROR_PCT (1) and LOAD_MAX_P95_MS (2000)
 //     LOAD_REPORT            where to write the JSON report (default load-test-report.json)
+//     LOAD_PROFILE=1         after the stages, one more stage at LOAD_GATE_USERS with a CPU profile of the server;
+//                            the report lists where the server spends its time (file and function)
 //
 // The server is started in development mode with its demo data, on 127.0.0.1 only, in its own process (so the load
 // generator does not share its CPU thread). Each simulated person sends the next request as soon as the previous one
@@ -44,7 +46,8 @@ function readOptions(env = process.env) {
     gateUsers: num(env.LOAD_GATE_USERS, 50),
     maxErrorPct: num(env.LOAD_MAX_ERROR_PCT, 1),
     maxP95Ms: num(env.LOAD_MAX_P95_MS, 2000),
-    reportPath: env.LOAD_REPORT || 'load-test-report.json'
+    reportPath: env.LOAD_REPORT || 'load-test-report.json',
+    profile: env.LOAD_PROFILE === '1'
   };
 }
 
@@ -69,7 +72,7 @@ async function startServer({ databaseUrl, limits }) {
     DOCUMENT_STORAGE: 'database', BCRYPT_COST: env.BCRYPT_COST || '12', ...limits
   });
   if (databaseUrl) env.DATABASE_URL = databaseUrl;
-  const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(__dirname, 'load-test-server.js')], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   const log = [];
   const keep = (chunk) => { log.push(String(chunk)); if (log.length > 200) log.shift(); };
   child.stdout.on('data', keep);
@@ -92,7 +95,42 @@ async function startServer({ databaseUrl, limits }) {
     }
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { base, pid: child.pid, stop, log };
+  // Asks the server process for something over IPC and waits for the answer of the given type.
+  const ask = (message, answer) => new Promise((resolve, reject) => {
+    const onMessage = (reply) => {
+      if (reply?.type === answer) { child.off('message', onMessage); resolve(reply); }
+      if (reply?.type === 'profile:error') { child.off('message', onMessage); reject(new Error(reply.message)); }
+    };
+    child.on('message', onMessage);
+    child.send(message);
+  });
+  return { base, pid: child.pid, stop, log, dir, ask };
+}
+
+// Where the server spent its CPU time during a profile: the busiest functions and files (self time).
+function hotspots(profile, top = 12) {
+  const total = profile.nodes.reduce((sum, node) => sum + (node.hitCount || 0), 0) || 1;
+  const where = (url) => {
+    const text = String(url || '').replace(/^file:\/\//, '');
+    const pkg = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(text);
+    if (pkg) return `npm:${pkg[1]}`;
+    if (text.startsWith(ROOT)) return path.relative(ROOT, text);
+    return text || '(native)';
+  };
+  const byFunction = new Map(); const byFile = new Map();
+  for (const node of profile.nodes) {
+    const hits = node.hitCount || 0;
+    if (!hits) continue;
+    const frame = node.callFrame;
+    if (['(idle)', '(root)'].includes(frame.functionName)) continue;
+    const file = where(frame.url);
+    const name = `${frame.functionName || '(anonymous)'} ${file}${frame.url ? `:${frame.lineNumber + 1}` : ''}`;
+    byFunction.set(name, (byFunction.get(name) || 0) + hits);
+    byFile.set(file, (byFile.get(file) || 0) + hits);
+  }
+  const idle = profile.nodes.filter((node) => node.callFrame.functionName === '(idle)').reduce((sum, node) => sum + (node.hitCount || 0), 0);
+  const list = (map) => [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, top).map(([name, hits]) => ({ name, pct: Math.round((hits / total) * 1000) / 10 }));
+  return { busyPct: Math.round(((total - idle) / total) * 1000) / 10, functions: list(byFunction), files: list(byFile) };
 }
 
 // Resident memory of the server process in MB (Linux only; null elsewhere).
@@ -161,7 +199,7 @@ async function runStage(base, { cookies, ids, users, seconds, writeShare, thinkM
   const pick = (step) => {
     const id = ids.length ? ids[(step * 7) % ids.length] : null;
     const roll = Math.random();
-    if (id && roll < writeShare) return { name: 'write: location update', method: 'POST', url: `/api/shipments/${id}/tracking`, body: { location: `Checkpoint ${step % 50}`, note: 'load test' } };
+    if (id && roll < writeShare) return { name: 'write: edit a load', method: 'PATCH', url: `/api/shipments/${encodeURIComponent(id)}`, body: { reference: `LT-${step % 1000}` } };
     const reads = [
       { name: 'dashboard', url: '/api/dashboard' },
       { name: 'shipment list', url: '/api/shipments?limit=50' },
@@ -239,7 +277,7 @@ function markdown(report) {
   const lines = [
     `## Load test (${report.database}, ${report.stageSeconds} s per stage, ${Math.round(report.writeShare * 100)}% writes)`,
     '',
-    `Demo data: ${report.seed.shipments} loads, ${report.seed.accounts} dispatcher accounts.${report.seed.stoppedBy ? ` Seeding stopped: ${report.seed.stoppedBy}.` : ''}`,
+    `Demo data: ${report.seed.made} new loads (plus the demo ones), ${report.seed.accounts} dispatcher accounts.${report.seed.stoppedBy ? ` Seeding stopped: ${report.seed.stoppedBy}.` : ''}`,
     '',
     '| People at once | Requests/s | Errors | Median | 95% under | 99% under | Slowest | Server memory |',
     '|---:|---:|---:|---:|---:|---:|---:|---:|'
@@ -255,6 +293,12 @@ function markdown(report) {
   if (report.loginBurst) {
     const l = report.loginBurst;
     lines.push('', `Sign-in burst: ${l.people} people at once finished in ${l.seconds} s (median ${l.ms.median} ms, slowest ${l.ms.max} ms, ${l.failed} failed).`);
+  }
+  if (report.profile) {
+    const p = report.profile;
+    lines.push('', `Where the server spends its time at ${p.users} people (CPU profile; busy ${p.busyPct}% of the time):`, '');
+    lines.push(`- by file: ${p.files.slice(0, 8).map((entry) => `${entry.name} ${entry.pct}%`).join(', ')}`);
+    for (const entry of p.functions.slice(0, 10)) lines.push(`- ${entry.pct}% \`${entry.name}\``);
   }
   if (report.office) {
     const o = report.office;
@@ -291,6 +335,15 @@ async function main(options = readOptions()) {
       console.log(`${String(users).padStart(4)} people: ${stage.perSecond} req/s, errors ${stage.errorPct}%, median ${stage.ms.median} ms, 95% ${stage.ms.p95} ms, 99% ${stage.ms.p99} ms, max ${stage.ms.max} ms, memory ${stage.memoryMb ?? '?'} MB`);
       if (stage.firstErrors.length) console.log(`      first errors: ${stage.firstErrors.join('; ')}`);
     }
+    if (options.profile) {
+      const file = path.join(server.dir, 'server.cpuprofile');
+      await server.ask({ type: 'profile:start' }, 'profile:started');
+      const stage = await runStage(server.base, { cookies, ids: data.ids, users: options.gateUsers, seconds: options.stageSeconds, writeShare: options.writeShare });
+      await server.ask({ type: 'profile:stop', file }, 'profile:stopped');
+      report.profile = { users: options.gateUsers, perSecond: stage.perSecond, ...hotspots(JSON.parse(fs.readFileSync(file, 'utf8'))) };
+      console.log(`Profile at ${options.gateUsers} people: server busy ${report.profile.busyPct}% of the time.`);
+      for (const entry of report.profile.functions) console.log(`  ${String(entry.pct).padStart(5)}%  ${entry.name}`);
+    }
   } finally {
     await server.stop();
   }
@@ -325,4 +378,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, readOptions, runStage, startServer, markdown };
+module.exports = { main, readOptions, runStage, startServer, markdown, hotspots };

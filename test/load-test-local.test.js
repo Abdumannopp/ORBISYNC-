@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 
-const { main, readOptions, markdown } = require('../scripts/load-test-local');
+const { main, readOptions, markdown, hotspots } = require('../scripts/load-test-local');
 
 test('options are read from the environment, with safe defaults', () => {
   const defaults = readOptions({});
@@ -19,6 +19,20 @@ test('options are read from the environment, with safe defaults', () => {
   assert.equal(custom.accounts, 1);
 });
 
+test('a CPU profile is summed up by function and by file, idle time left out', () => {
+  const root = path.join(__dirname, '..');
+  const frame = (functionName, url, lineNumber = 0) => ({ functionName, url, lineNumber });
+  const summary = hotspots({ nodes: [
+    { id: 1, callFrame: frame('(root)', ''), hitCount: 0 },
+    { id: 2, callFrame: frame('(idle)', ''), hitCount: 50 },
+    { id: 3, callFrame: frame('compare', `file://${root}/node_modules/bcryptjs/index.js`, 9), hitCount: 30 },
+    { id: 4, callFrame: frame('authMiddleware', `file://${root}/server.js`, 830), hitCount: 20 }
+  ] });
+  assert.equal(summary.busyPct, 50);
+  assert.deepEqual(summary.files, [{ name: 'npm:bcryptjs', pct: 30 }, { name: 'server.js', pct: 20 }]);
+  assert.equal(summary.functions[0].name, 'compare npm:bcryptjs:10');
+});
+
 test('a tiny run measures the server and writes a report', { timeout: 180000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbisync-loadtest-'));
   const previous = process.env.BCRYPT_COST;
@@ -29,6 +43,7 @@ test('a tiny run measures the server and writes a report', { timeout: 180000 }, 
       stages: [4], stageSeconds: 2, seedShipments: 12, accounts: 3, loginBurst: 3, officePeople: 2, officeSeconds: 2,
       gateUsers: 4, maxErrorPct: 1, maxP95Ms: 60000, reportPath: path.join(dir, 'report.json')
     });
+    assert.equal(report.seed.made, 12);
     assert.equal(report.seed.shipments, 15, '12 new loads and the 3 demo loads');
     assert.equal(report.seed.accounts, 3);
     assert.equal(report.stages.length, 1);

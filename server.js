@@ -3703,6 +3703,14 @@ require('./lib/invoice-routes').register(app, {
   }
 });
 
+// Driver link: a private link per load that the driver opens on a phone (no app, no account) to report loaded,
+// on the way (with location) and delivered, and to send photos of the signed POD. Rules: lib/driver-links.js.
+require('./lib/driver-routes').register(app, {
+  authMiddleware, requirePermission, audit, sendError, runAsSystem, runAsTenant, parseShipmentId, createRateLimiter, getClientIp,
+  publicUrl: PUBLIC_URL || null, publicDir: PUBLIC_DIR, emit: (event, context) => nexus.emit(event, context),
+  maxPhotoBytes: DOC_MAX_BYTES, maxDocumentsPerShipment: DOC_MAX_PER_SHIPMENT
+});
+
 app.get('/api/admin/users', authMiddleware, requirePermission('users:read'), async (req, res) => {
   try {
     const users = await listUsers(req.user.tenantId);

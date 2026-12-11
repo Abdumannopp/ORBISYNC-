@@ -96,6 +96,7 @@ npm run migrate -- down 1
 | `0023_invoicing` | Invoices: `invoices`, `invoice_lines`, `invoice_events`, `invoice_counters` (per company and year), `invoice_settings`; number unique per company; row level security on all five | Yes, but refused while any invoice exists (invoices are financial records) |
 | `0024_audit_user_agent` | Activity log: `audit_log.user_agent` (the device, up to 200 characters) | Yes (drops the column) |
 | `0025_stock_reservations` | Inventory: column `stock_levels.reserved`; table `stock_reservations` (active / released / fulfilled, linked to the shipment and to the `out` movement that shipped it; idempotency key unique per company); row level security | Yes (removes reservations: back up first) |
+| `0026_driver_links` | Driver links: `driver_links` (sha256 of each link's secret, expiry, removal, last use) and `driver_reports` (each tap a driver sent: loaded, on the way, delivered, POD photo; client id unique per link, so a repeated tap is applied once); row level security on both | Yes, but refused while any driver link exists |
 
 "Yes, while empty" means the migration can be undone only until the first record is saved; after that the only way back is
 the backup taken before the upgrade.

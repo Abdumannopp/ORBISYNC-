@@ -39,6 +39,10 @@ async function created(res, label) {
 const EXEMPT = {
   'GET /api/public/track/:token': 'public link by secret token; tested in tenant-isolation.test.js',
   'GET /track/:token': 'public page by secret token',
+  'GET /api/public/driver/:token': 'driver link by secret token; tested in driver-links.test.js',
+  'POST /api/public/driver/:token/report': 'driver link by secret token; tested in driver-links.test.js',
+  'POST /api/public/driver/:token/pod': 'driver link by secret token; tested in driver-links.test.js',
+  'GET /d/:token': 'driver page by secret token (static page, no data)',
   'GET /api/platform/backups/:name/file': 'platform owner only (platform-backup tests)',
   'PATCH /api/platform/tenants/:id/plan': 'platform owner only',
   'POST /api/integrations/inbox/:token': 'inbound email webhook, secret per company token',

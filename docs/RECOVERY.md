@@ -55,12 +55,29 @@ LOAD_TEST_URL=https://staging.example LOAD_TEST_EMAIL=... LOAD_TEST_PASSWORD=...
 ```
 
 Use a dispatcher account made for the test; never paste a real person's password into chat or a document.
-The staging server's `API_RATE_LIMIT_MAX` limits one account to that many requests a minute; raise it on staging
-for the test, otherwise most requests are refused (429) by design.
+The staging server's `API_RATE_LIMIT_MAX` limits one **internet address** (not one account) to that many requests a
+minute (default 120); raise it on staging for the test, otherwise most requests are refused (429) by design. The same
+limit applies in production to a whole office behind one address: see the office check below.
 
 It reports requests per second, the error rate (it exits with 1 above 1%), and response times: the median and
 the 95th and 99th percentile. As a rule of thumb for a dispatcher screen: 95% under 500 ms is good, over
 1500 ms people will notice. Increase `LOAD_TEST_USERS` step by step (20, 50, 100) to find where it slows down.
+
+### Without a staging server: `npm run load:local`
+
+`scripts/load-test-local.js` starts its own throw-away server (development mode, demo data, `127.0.0.1` only), adds
+300 loads and 40 dispatcher accounts, and then measures stages of 10, 25, 50, 100 and 200 people at once (20 s each,
+10% of requests write a location update, the rest open the dashboard, lists, search, one load, alerts and analytics).
+Each simulated person sends the next request as soon as the previous one answered, so 50 here is far heavier than 50
+real people. It also measures a sign-in burst (30 at once) and an **office check**: 15 people behind one address,
+each clicking every 3 seconds, against the request limit as shipped. Options are at the top of the script
+(`LOAD_STAGES`, `LOAD_STAGE_SECONDS`, `LOAD_TEST_DATABASE_URL` for PostgreSQL, ...). The report is printed and saved
+as `load-test-report.json`; the command fails if 50 people at once see more than 1% errors or 95% of answers take
+longer than 2 s.
+
+On GitHub: *Actions → Load test → Run workflow* runs it on SQLite and on PostgreSQL and shows the table in the run's
+summary. This measures the code on one machine; it does **not** replace a test of the real hosted copy (O-4), which
+also has the real network, database server and instance size.
 
 ## Drill log (roadmap item O-3)
 

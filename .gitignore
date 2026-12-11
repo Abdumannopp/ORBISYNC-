@@ -6,3 +6,4 @@ data/*.db-wal
 npm-debug.log*
 .DS_Store
 data/*.db-journal
+load-test-report*.json

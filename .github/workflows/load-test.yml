@@ -1,0 +1,63 @@
+# Load test (roadmap O-4): starts a throw-away server on the runner, fills it with demo data and measures how it holds
+# up with 10 to 200 people at once, on SQLite and on PostgreSQL. Nothing outside the runner is touched.
+# It runs by hand (Actions -> Load test -> Run workflow) and when the load test itself changes; not on every push,
+# because it takes a few minutes. The numbers are in the run's summary and in the load-test-report artifact.
+name: Load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      stages:
+        description: People at once, one stage each
+        default: '10,25,50,100,200'
+      stage_seconds:
+        description: Seconds per stage
+        default: '20'
+  pull_request:
+    paths:
+      - scripts/load-test-local.js
+      - .github/workflows/load-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: veyra
+          POSTGRES_DB: veyra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LOAD_STAGES: ${{ inputs.stages || '10,25,50,100,200' }}
+      LOAD_STAGE_SECONDS: ${{ inputs.stage_seconds || '20' }}
+      LOAD_TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgres://postgres:veyra@localhost:5432/veyra' || '' }}
+      LOAD_REPORT: load-test-report-${{ matrix.database }}.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run load:local
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-test-report-${{ matrix.database }}
+          path: load-test-report-${{ matrix.database }}.json
+          if-no-files-found: ignore

@@ -78,6 +78,7 @@ function fill(route, source = ids) {
     const perRoute = {
       'GET /api/shipments/:id/invoice': 'spareShipment', 'PATCH /api/admin/shipments/:id/status': 'spareShipment',
       'PATCH /api/shipments/:id/payment': 'dispatchedShipment', 'POST /api/shipments/:id/tracking': 'dispatchedShipment',
+      'POST /api/shipments/:id/driver-link': 'dispatchedShipment',
       'POST /api/admin/shipments/:id/dispatch': 'freshShipment',
       'POST /api/v2/stops/:id/fail': 'stop2', 'POST /api/v2/stops/:id/retry': 'stop2', 'DELETE /api/v2/stops/:id': 'stop3',
       'POST /api/inbox/:id/dismiss': 'inbox2',

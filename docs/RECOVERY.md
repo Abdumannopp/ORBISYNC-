@@ -92,6 +92,10 @@ One row per restore drill. Only a row with "Yes" under "Real hosted copy?" and "
 | Date | Target | Real hosted copy? | Users × seconds | Requests / s | Errors | Median / 95% / 99% (ms) | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-11-23 | Local test server (development environment) | No | 4 × 1 | n/a | 0% | n/a | `test/recovery.test.js` checks the script only; it is **not** a load test of a hosted copy, so O-4 stays open. |
+| 2026-12-11 | `npm run load:local`, GitHub runner, SQLite, before the formatter fix | No | 50 × 20 | 128 | 0% | 370 / 642 / 712 | 200 people: 122/s, 95% under 2406 ms. CPU profile: 69% of the time making date formatters (lib/time.js). Not a hosted copy, so O-4 stays open. |
+| 2026-12-11 | Same, PostgreSQL 16 on the runner, before the fix | No | 50 × 20 | 92 | 0% | 514 / 839 / 922 | 200 people: 92/s, 95% under 3259 ms. |
+| 2026-12-11 | Same, SQLite, after the fix (formatters kept) | No | 50 × 20 | 433 | 0% | 110 / 171 / 182 | 200 people: 424/s, 95% under 672 ms. Sign-in burst: 30 at once took 9.5 s. Office check: 15 people behind one address, a click every 3 s: 107 of 225 requests refused (429) from 21 s on. |
+| 2026-12-11 | Same, PostgreSQL 16, after the fix | No | 50 × 20 | 312 | 0% | 150 / 229 / 242 | 200 people: 305/s, 95% under 925 ms. The server was busy only 39% of the time: the database round trips are the limit here. |
 
 ## 2a. Locked out of two-factor (module M1)
 

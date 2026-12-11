@@ -13,6 +13,7 @@ security is [docs/SECURITY.md](docs/SECURITY.md); restore and load drills are [d
 
 1. Push this project to a Git repository and create a Render Blueprint from it.
 2. Review `render.yaml`; change `INITIAL_ADMIN_EMAIL` to the admin email you will use. When Render asks for `COMPANY_NAME`, enter your company's name (it appears in the app, on invoices and on the customer tracking page).
+   When Render asks for `DOCUMENT_ENCRYPTION_KEY`, paste a new 32-byte key (`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) and keep a copy in a password manager; without it the server refuses to start. `GEMINI_API_KEY` is optional (AI stays off without it).
 3. Deploy the service. The Blueprint provisions a Starter web service and a persistent disk at `/var/data`.
 4. In the Render dashboard, retrieve the generated `INITIAL_ADMIN_PASSWORD` and store it in a password manager. Do not put it in the repo.
 5. Add a custom domain in Render. HTTPS is provisioned by Render.

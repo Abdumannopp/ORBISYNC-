@@ -77,4 +77,8 @@ jobs:
             exit 1
           fi
       - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
-      - run: node --test test/frontend-react.test.js test/react-smoke.test.js
+      # Every browser test runs here, where Playwright and Chromium are installed. In the other jobs they are skipped.
+      - run: >-
+          node --test test/frontend-react.test.js test/react-smoke.test.js
+          test/agent-actions.test.js test/module-flags.test.js
+          test/inventory-browser.test.js test/invoices-browser.test.js test/mfa-browser.test.js

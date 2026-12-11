@@ -210,13 +210,11 @@ test('tenant isolation: one company\'s flags never change another\'s', async () 
   assert.equal((await database.getEnabledModules(freshTenantId)).ocean, true);
 });
 
-test('browser: the menu is short for a new company, Settings is always there, a switched-off page says so', async () => {
-  let chromium;
-  try {
-    ({ chromium } = require('playwright'));
-  } catch (_) {
-    return;
-  }
+// Browser checks need Playwright; without it they are reported as skipped, never as passed.
+let chromium;
+try { ({ chromium } = require('playwright')); } catch (_) { chromium = null; }
+
+test('browser: the menu is short for a new company, Settings is always there, a switched-off page says so', { skip: !chromium && 'Playwright is not installed', timeout: 120000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();

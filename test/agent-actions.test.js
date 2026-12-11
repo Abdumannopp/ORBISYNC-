@@ -325,13 +325,11 @@ test('Prepare message: RELAY drafts; nothing is sent until a person sends it', a
 
 /* ---------------- browser ---------------- */
 
-test('browser: the Actions bar, the side-by-side review, "GPS: no data", a message that waits for OK, and the #/agents hub', async () => {
-  let chromium;
-  try {
-    ({ chromium } = require('playwright'));
-  } catch (_) {
-    return;
-  }
+// Browser checks need Playwright; without it they are reported as skipped, never as passed.
+let chromium;
+try { ({ chromium } = require('playwright')); } catch (_) { chromium = null; }
+
+test('browser: the Actions bar, the side-by-side review, "GPS: no data", a message that waits for OK, and the #/agents hub', { skip: !chromium && 'Playwright is not installed', timeout: 120000 }, async () => {
   fakeGemini();
   const browser = await chromium.launch();
   try {

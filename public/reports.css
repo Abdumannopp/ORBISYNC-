@@ -1,0 +1,20 @@
+/* Reports screen and its print layout. */
+.report-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.report-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.report-kpi { border: 1px solid var(--line, #d9dde3); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.report-kpi strong { font-size: 1.15rem; }
+.report-notes { border-left: 3px solid #d89b00; padding: 4px 12px; margin: 12px 0; font-size: 0.9rem; }
+.report-notes p { margin: 4px 0; }
+.report-table { width: 100%; border-collapse: collapse; }
+.report-table th, .report-table td { padding: 6px 8px; border-bottom: 1px solid var(--line, #e3e6ea); text-align: left; }
+.report-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.report-how { margin: 16px 0; font-size: 0.9rem; }
+.report-print-title { display: none; }
+@media print {
+  body * { visibility: hidden; }
+  #reportsView, #reportsView * { visibility: visible; }
+  #reportsView { position: absolute; inset: 0 auto auto 0; width: 100%; }
+  .report-bar, .segmented { display: none !important; }
+  .report-print-title { display: block; }
+  .report-how[open], .report-how { display: block; }
+}

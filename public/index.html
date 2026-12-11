@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="legs.css" />
     <link rel="stylesheet" href="trips.css" />
     <link rel="stylesheet" href="inventory.css" />
+    <link rel="stylesheet" href="reports.css" />
     <link rel="stylesheet" href="invoices.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   </head>
@@ -236,6 +237,7 @@
             <a href="#/automation" data-nav="automation" data-module="automations"><svg class="ico"><use href="#i-plug" /></svg>Automation Studio</a>
             <a href="#/agents" data-nav="agents"><svg class="ico"><use href="#i-bolt" /></svg>AI Agents</a>
             <a href="#/analytics" data-nav="analytics"><svg class="ico"><use href="#i-chart" /></svg>Analytics</a>
+            <a href="#/reports" data-nav="reports"><svg class="ico"><use href="#i-chart" /></svg>Reports</a>
             <a href="#/billing" data-nav="billing" class="hidden" id="navBilling"><svg class="ico"><use href="#i-wallet" /></svg>Billing</a>
             <a href="#/settings" data-nav="settings" id="navSettings"><svg class="ico"><use href="#i-gear" /></svg>Team &amp; settings</a>
           </nav>
@@ -440,6 +442,17 @@
               </div>
             </div>
             <div class="view-body" id="tripsView"></div>
+          </div>
+
+          <!-- ===== Reports ===== -->
+          <div class="view hidden" data-view="reports">
+            <div class="board-head">
+              <div>
+                <h2 class="head-label">Reports</h2>
+                <div class="head-sub">Revenue, margin, receivables, carriers, routes and warehouse for a period. Download as CSV or print to PDF.</div>
+              </div>
+            </div>
+            <div class="view-body" id="reportsView"></div>
           </div>
 
           <!-- ===== Inventory ===== -->
@@ -1149,6 +1162,7 @@
     <script src="agent-actions.js"></script>
     <script src="trips.js"></script>
     <script src="inventory.js"></script>
+    <script src="reports.js"></script>
     <script src="invoices.js"></script>
     <!-- React pages (#/shipments, #/command). A small same-origin module; React itself loads only on those pages. -->
     <script type="module" src="app/veyra-react.js"></script>

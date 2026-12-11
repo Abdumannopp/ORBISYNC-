@@ -45,6 +45,7 @@ const EXEMPT = {
   'POST /api/integrations/twilio/status/:token': 'Twilio callback, secret per message token',
   'POST /api/integrations/tracking/:provider/webhook': 'provider webhook, secret per company key',
   'GET /i/:token': 'customer invoice link by secret token (only its sha256 is stored); tested in invoices.test.js',
+  'GET /api/reports/:name': 'report name, always the caller\'s own company (no company parameter); tested in reports.test.js',
   'GET /api/settings/mail-oauth/:provider/start': 'provider name, acts on the caller\'s own company only',
   'PUT /api/settings/tracking/:provider': 'provider name, acts on the caller\'s own company only',
   'POST /api/settings/tracking/:provider/rotate': 'provider name, acts on the caller\'s own company only',

@@ -36,7 +36,8 @@ async function run({ url, email, password, users = 20, seconds = 30, fetchImpl =
   if (!login.ok) throw new Error(`Login failed (${login.status}). Check LOAD_TEST_EMAIL and LOAD_TEST_PASSWORD.`);
   const cookie = String(login.headers.get('set-cookie') || '').split(';')[0];
   const list = await (await fetchImpl(`${base}/api/shipments`, { headers: { cookie } })).json().catch(() => ({}));
-  const ids = (list.shipments || []).slice(0, 20).map((shipment) => shipment.id);
+  // GET /api/shipments answers a plain list (older versions wrapped it in { shipments }).
+  const ids = (Array.isArray(list) ? list : list.shipments || []).slice(0, 20).map((shipment) => shipment.id);
   const end = Date.now() + seconds * 1000;
   const worker = async () => {
     let step = 0;

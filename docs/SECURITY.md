@@ -147,10 +147,13 @@ can try again. Events that arrive out of order are stored as `stale` and do not 
 - `npm test`: the full automated suite. A few tests (row level security and the SQLite-to-PostgreSQL copy) need PostgreSQL and are
   skipped on SQLite; CI runs everything on both engines for every pull request. The files
   most relevant to security: `hardening`, `validation-security`, `auth-rate-limits`, `user-admin`, `production-mode`,
-  `multi-tenant`, `rls`, `messaging-tenant`, `paddle`, `document-storage`, `shipment-transactions`.
-- `npm audit --omit=dev`: **0 vulnerabilities on 2026-11-23**. Run it again before every release and after adding a dependency.
+  `multi-tenant`, `rls`, `messaging-tenant`, `paddle`, `document-storage`, `shipment-transactions`, `security-audit`.
+- `test/security-audit.test.js` sweeps the whole API: every `/api` route outside a short, reasoned public list must run the
+  session check and answer 401 without a session, and every platform-owner route must refuse a company administrator.
+  A new route that forgets either fails the suite.
+- `npm audit --omit=dev`: **0 vulnerabilities on 2026-11-23**, again 0 (all dependencies) on 2026-12-11. Run it again before every release and after adding a dependency.
 - `npm run db:check`: integrity and foreign-key check of a SQLite file.
-- `npm run restore:drill` and `npm run load:test` ([RECOVERY.md](RECOVERY.md)): recovery and load, not security.
+- `npm run restore:drill`, `npm run load:test` and `npm run load:local` ([RECOVERY.md](RECOVERY.md)): recovery and load, not security.
 
 What these do **not** prove: that the rules are free of mistakes nobody thought to test, how the system behaves behind your
 real hosting and network, or how it holds up against someone actively trying to break it. That is what an outside review is for.
@@ -191,6 +194,7 @@ Add one row per finding. Keep fixed ones in the table, marked "Fixed and reteste
 | ID | Date found | Severity | Area | Finding (short) | Status | Fixed in (PR) | Retested by / date |
 |---|---|---|---|---|---|---|---|
 | | | | | *No external review has been done yet, so there are no external findings.* | | | |
+| INT-1 | 2026-12-11 | High | Team admin | Internal audit (not the external review): a company administrator in the platform owner's own company could give the owner a new password, demote the owner or switch the owner's account off. If the owner had not set up two-factor yet, the new password plus two-factor setup was a full takeover of the platform. The two-factor and device routes already refused this; `POST /api/admin/users/:id/password` and `PATCH /api/admin/users/:id` did not. Now only a platform owner can change a platform owner. | Fixed and retested | #65 | `test/security-audit.test.js`, 2026-12-11 |
 
 Severity: **Critical** (data of other companies exposed, account takeover, remote code), **High** (serious abuse that needs
 some conditions), **Medium** (limited impact or hard to exploit), **Low** (hardening, best practice).

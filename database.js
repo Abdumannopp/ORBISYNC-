@@ -7,6 +7,8 @@ const { httpError, normalizePlate } = require('./lib/validation');
 const { createRunner } = require('./lib/migrations');
 const { normalizeCurrency, roundMoney, addMoney } = require('./lib/money');
 const timeLib = require('./lib/time');
+// The dashboard's day labels ("Dec 11"); made once, not per day per request.
+const DAY_LABEL = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const legsLib = require('./lib/legs');
 const tripsLib = require('./lib/trips');
 const { current: currentContext, runAsSystem, settingsFor } = require('./lib/tenant-context');
@@ -2977,7 +2979,7 @@ async function getAnalyticsPayload(tenantId, { days = 7 } = {}) {
     const day = timeLib.addDays(firstDay, index);
     return {
       day,
-      label: new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`)),
+      label: DAY_LABEL.format(new Date(`${day}T00:00:00Z`)),
       total: dailyTotals.get(day) || 0
     };
   });

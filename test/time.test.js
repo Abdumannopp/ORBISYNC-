@@ -122,3 +122,20 @@ test('the public tracking page carries the company zone and locale', async () =>
   assert.equal(page.timeZone, 'Asia/Tashkent');
   assert.equal(page.locale, 'ru-RU');
 });
+
+test('formatters are reused: the same answers, fast, and an unknown zone is still refused after many known ones', () => {
+  const first = timeLib.localDate('Asia/Tashkent', '2026-12-10 20:30:00');
+  const started = performance.now();
+  for (let i = 0; i < 5000; i += 1) assert.equal(timeLib.localDate('Asia/Tashkent', '2026-12-10 20:30:00'), first);
+  // Was about 100 ms per 1,000 calls before the formatters were kept (the load test's main cost); now a few ms.
+  assert.ok(performance.now() - started < 2000, `5,000 calls took ${Math.round(performance.now() - started)} ms`);
+  for (const zone of timeLib.TIMEZONES) assert.equal(timeLib.isValidTimeZone(zone), true, zone);
+  assert.equal(timeLib.isValidTimeZone('Nowhere/Atlantis'), false);
+  assert.equal(timeLib.isValidTimeZone('Nowhere/Atlantis'), false, 'an unknown zone is not remembered as valid');
+  assert.equal(timeLib.formatDateTime('2026-12-10 20:30:00', { timeZone: 'Asia/Tashkent', locale: 'de-DE' }), timeLib.formatDateTime('2026-12-10 20:30:00', { timeZone: 'Asia/Tashkent', locale: 'de-DE' }));
+  assert.notEqual(
+    timeLib.formatDateTime('2026-12-10 20:30:00', { timeZone: 'Asia/Tashkent', locale: 'de-DE', dateOnly: true }),
+    timeLib.formatDateTime('2026-12-10 20:30:00', { timeZone: 'Asia/Tashkent', locale: 'de-DE' }),
+    'date-only and date-and-time formatters are kept apart'
+  );
+});

@@ -902,6 +902,12 @@ function requirePlatformAdmin(req, res, next) {
   return next();
 }
 
+// A platform owner runs every company (backups, plans, new companies). A company administrator who works in the same
+// company must not be able to give them a new password, demote them or switch their account off: only another platform
+// owner can. The two-factor and device routes (lib/mfa-routes.js) follow the same rule.
+const PLATFORM_OWNER_PROTECTED = 'Only a platform owner can change a platform owner.';
+const platformOwnerProtected = (req, target) => Boolean(target?.isPlatformAdmin) && !req.user?.isPlatformAdmin;
+
 function hasPermission(user, permission) {
   const permissions = ROLE_PERMISSIONS[user?.role] || [];
   return permissions.includes('*') || permissions.includes(permission);
@@ -1507,6 +1513,7 @@ app.post('/api/admin/users/:id/password', authMiddleware, requirePermission('use
   try {
     const target = await findUserById(userId);
     if (!target || target.tenantId !== req.user.tenantId) return res.status(404).json({ success: false, message: 'User not found.' });
+    if (platformOwnerProtected(req, target)) return res.status(403).json({ success: false, message: PLATFORM_OWNER_PROTECTED });
     await setUserPassword(req.user.tenantId, userId, await bcrypt.hash(req.body.newPassword, BCRYPT_COST));
     audit(req, 'password.reset', target.email);
     return res.json({ success: true });
@@ -3762,6 +3769,10 @@ app.patch('/api/admin/users/:id', authMiddleware, requirePermission('users:write
     return res.status(400).json({ success: false, message: `Send a role (${ALLOWED_ROLES.join(', ')}) and/or active (true or false).` });
   }
   try {
+    const target = await findUserById(userId);
+    if (target && target.tenantId === req.user.tenantId && platformOwnerProtected(req, target)) {
+      return res.status(403).json({ success: false, message: PLATFORM_OWNER_PROTECTED });
+    }
     // Turning someone back on takes a seat again.
     if (active === true) {
       const current = (await listUsers(req.user.tenantId)).find((entry) => entry.id === userId);

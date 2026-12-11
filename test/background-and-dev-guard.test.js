@@ -19,7 +19,7 @@ after(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('runExclusive: on SQLite the work runs and its result comes back; an unknown lock name is refused', async () => {
+test('runExclusive: the work runs (SQLite, or PostgreSQL holding the lock) and its result comes back; an unknown lock name is refused', async () => {
   assert.equal(await database.runExclusive('mailbox', async () => 'read'), 'read');
   assert.equal(await database.runExclusive('nexus', async () => 7), 7);
   await assert.rejects(database.runExclusive('other', async () => 1), /Unknown background lock/);
@@ -30,6 +30,9 @@ function start(env) {
   const clean = { ...process.env };
   delete clean.JWT_SECRET;
   delete clean.HOST;
+  // The start-up guard is checked with a SQLite file, so an open PostgreSQL connection does not keep the process alive.
+  delete clean.DATABASE_URL;
+  delete clean.PG_TEST_SCHEMAS;
   return spawnSync(process.execPath, ['-e', "require('./server')"], {
     cwd: root,
     env: { ...clean, NODE_ENV: 'development', DATABASE_PATH: path.join(dir, 'spawn.db'), ...env },

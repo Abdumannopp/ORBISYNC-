@@ -1665,6 +1665,23 @@ const migrationRunner = createRunner({
   }
 });
 
+// Background rounds (mailbox reading, NEXUS sweeps) run in every server process. With PostgreSQL several processes
+// can share one database, so only the one that takes this advisory lock does the round; the others skip it.
+// SQLite has one process anyway, so the work just runs.
+const EXCLUSIVE_LOCKS = { mailbox: 472020, nexus: 472021 };
+async function runExclusive(name, work) {
+  const key = EXCLUSIVE_LOCKS[name];
+  if (!key) throw new Error(`Unknown background lock: ${name}`);
+  if (!isPostgres) return work();
+  const row = await get('SELECT pg_try_advisory_lock(?) AS locked', [key]);
+  if (!row || !(row.locked === true || row.locked === 1 || row.locked === 't')) return undefined;
+  try {
+    return await work();
+  } finally {
+    await run('SELECT pg_advisory_unlock(?)', [key]);
+  }
+}
+
 async function migrate(options) {
   return migrationRunner.up(MIGRATIONS, options);
 }
@@ -5479,6 +5496,7 @@ async function retryJob(tenantId, id) {
 
 module.exports = {
   isPostgres,
+  runExclusive,
   listPoolableLoads,
   countTripExceptions,
   listStaleTripsAllTenants,

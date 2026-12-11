@@ -894,13 +894,14 @@ let sweepTimer = null;
 
 function startSweeper(intervalMinutes = 10) {
   if (!enabled() || sweepTimer) return;
-  const run = () => sweep()
+  // Only one server process sweeps at a time (PostgreSQL with several instances); the others skip the round.
+  const run = () => db.runExclusive('nexus', () => sweep()
     .then(() => sentinelSweep())
     .then(() => delaySweep())
     .then(() => warehouseSweep())
     .then(() => stopSweep())
     .then(() => retentionSweep())
-    .then(() => poolingSweep())
+    .then(() => poolingSweep()))
     .catch((error) => console.error('[NEXUS] sweep failed:', error.message));
   sweepTimer = setInterval(run, intervalMinutes * 60 * 1000);
   sweepTimer.unref();

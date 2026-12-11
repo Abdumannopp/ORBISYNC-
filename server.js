@@ -241,6 +241,13 @@ const HOST = process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
 // Where "Start free trial" and "Contact sales" on the pricing page send people.
 const SALES_EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(process.env.SALES_EMAIL || '')) ? process.env.SALES_EMAIL : null;
 const JWT_SECRET = process.env.JWT_SECRET || (isProduction ? null : 'veyra-dev-secret');
+// Development mode signs sessions with a published key and seeds demo accounts with published passwords. Opened to the
+// network (HOST set to something other than this machine) that would let anyone sign in as the platform owner, so it
+// then needs its own JWT_SECRET.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+if (!isProduction && !LOOPBACK_HOSTS.has(HOST) && !process.env.JWT_SECRET) {
+  throw new Error(`Development mode listens on ${HOST}, which other machines can reach. Set your own JWT_SECRET, or leave HOST unset to listen on this machine only. Never run development mode on a public server.`);
+}
 // Tokens name who issued them and what they are for, so a token made for one purpose (a mail-connection state) is never
 // accepted as another (a session). Only HS256 is accepted; every token has an expiry (exp).
 const JWT_ISSUER = 'veyra';
@@ -370,7 +377,10 @@ nexus.configure({
 // Database work starts as server work (login lookups, webhooks, public tracking); authMiddleware narrows it to
 // the signed-in company, so PostgreSQL row level security fences every authenticated request.
 app.use((req, res, next) => runAsSystem(next));
-app.set('trust proxy', 1);
+// How many proxies stand in front of the server (Railway or Render: 1; Cloudflare in front of Caddy: 2). The client's
+// IP, which the login and sign-up limits count by, is read that many hops back. Default 1.
+const TRUST_PROXY_HOPS = /^[0-9]$/.test(String(process.env.TRUST_PROXY_HOPS || '')) ? Number(process.env.TRUST_PROXY_HOPS) : 1;
+app.set('trust proxy', TRUST_PROXY_HOPS);
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2825,7 +2835,10 @@ function startMailboxPoller() {
   if (mailboxTimer) return;
   const round = async () => {
     try {
-      for (const tenantId of await listTenantIdsWithImap()) await pollMailbox(tenantId);
+      // Only one server process reads the mailboxes at a time (PostgreSQL with several instances).
+      await require('./database').runExclusive('mailbox', async () => {
+        for (const tenantId of await listTenantIdsWithImap()) await pollMailbox(tenantId);
+      });
     } catch (error) {
       console.error('[mailbox] round failed:', error.message);
     }

@@ -1650,6 +1650,56 @@ const MIGRATIONS = [
       await run('DROP TABLE IF EXISTS stock_reservations');
       await run('ALTER TABLE stock_levels DROP COLUMN reserved');
     }
+  },
+  {
+    // Driver link (lib/driver-links.js): a private link per load that the driver opens on a phone without an app.
+    // driver_links keeps only the sha256 of each link's secret, when it expires and when it was removed.
+    // driver_reports keeps each tap the driver sent (loaded, on the way, delivered, POD photo) once per client id, so a
+    // tap that waited for signal and arrives twice is applied once.
+    id: '0026_driver_links',
+    name: 'Driver links and the reports drivers send from them',
+    transactional: false,
+    up: async (tx) => {
+      await run(`CREATE TABLE IF NOT EXISTS driver_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        shipment_id INTEGER NOT NULL REFERENCES shipments(id),
+        token_hash TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        last_used_at TEXT,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_links_token ON driver_links (token_hash)');
+      await run('CREATE INDEX IF NOT EXISTS idx_driver_links_shipment ON driver_links (tenant_id, shipment_id, id)');
+      await run(`CREATE TABLE IF NOT EXISTS driver_reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+        shipment_id INTEGER NOT NULL REFERENCES shipments(id),
+        link_id INTEGER NOT NULL REFERENCES driver_links(id),
+        client_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        result TEXT,
+        happened_at TEXT,
+        received_at TEXT,
+        lat REAL,
+        lng REAL,
+        accuracy INTEGER,
+        document_id INTEGER REFERENCES documents(id)
+      )`);
+      await run('CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_reports_client ON driver_reports (link_id, client_id)');
+      await run('CREATE INDEX IF NOT EXISTS idx_driver_reports_shipment ON driver_reports (tenant_id, shipment_id, id)');
+      if (isPostgres) {
+        for (const table of ['driver_links', 'driver_reports']) await protectTenantTable(tx, table);
+      }
+    },
+    down: async () => {
+      const used = await get('SELECT COUNT(*) AS n FROM driver_links');
+      if (Number(used?.n) > 0) throw new Error('0026_driver_links cannot be reversed while driver links exist. Recovery: restore the database backup taken before the upgrade.');
+      await run('DROP TABLE IF EXISTS driver_reports');
+      await run('DROP TABLE IF EXISTS driver_links');
+    }
   }
 ];
 

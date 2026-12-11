@@ -265,6 +265,16 @@ expected and what happened. Do not test against other companies' real data.
 - Runs on SQLite and on PostgreSQL (with row level security underneath).
 - Fix found by the sweep: `GET /api/shipments/:id/events` returned an empty list for another company's load; it now answers 404.
 
+## Driver link
+
+- The driver link `/d/:token` holds 192 random bits; only the SHA-256 is stored. It names one load of one company, expires (3 days by default, at most 14), dies when a new link is made, when it is removed and when the load is cancelled, and is refused for loads with several legs or on a trip.
+- The link is looked up as the server, then every read and write runs as that link's company (row level security on PostgreSQL). The driver sees the route, dates, status and truck plate of that one load: no prices, customer, phone numbers or carrier.
+- Making or removing a link needs `shipments:status`, because the driver's taps move the load (Dispatched → In Transit → Delivered, through the normal transition rules; no cancel, price, carrier or date change). Both are in the activity log.
+- Each tap carries a client id, unique per link, so a tap repeated after a dead zone is applied once. Tap times from the future or from before the link are replaced by the server time.
+- POD photos: JPEG, PNG or WebP only, checked by their first bytes, at most 10 per link and the usual per-load document limit; stored as the load's POD document (VAULT reads it if the company has Document reading on).
+- Rate limits: 120 requests a minute per address, 30 taps and 10 photos a minute per link. Only the driver page sends `Permissions-Policy` allowing location and camera; every other page still refuses location.
+- Tests: driver-links.test.js (SQLite and PostgreSQL); the public routes are on the security sweep's public list and the route sweep's exempt list.
+
 ## Invoices
 
 - The server computes all amounts in whole minor units (no floating point); the client's totals are ignored.

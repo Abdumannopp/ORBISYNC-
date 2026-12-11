@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>Driver</title>
+  <link rel="stylesheet" href="/driver.css" />
+</head>
+<body>
+  <main class="driver" id="driver">
+    <p class="muted" id="loading">Loading…</p>
+    <section class="hidden" id="load" aria-live="polite">
+      <p class="company" id="company"></p>
+      <h1 id="title"></h1>
+      <p class="status" id="status"></p>
+      <div class="route">
+        <div class="stop"><span>From</span><strong id="origin"></strong><em id="pickup"></em></div>
+        <div class="stop"><span>To</span><strong id="destination"></strong><em id="delivery"></em></div>
+      </div>
+      <p class="muted" id="details"></p>
+    </section>
+    <section class="hidden actions" id="actions">
+      <button type="button" class="action" id="loaded" data-kind="loaded">Loaded</button>
+      <button type="button" class="action" id="onTheWay" data-kind="on_the_way">On the way · send my location</button>
+      <button type="button" class="action ok" id="delivered" data-kind="delivered">Delivered</button>
+      <label class="action photo" id="photoLabel">Send photo of the signed delivery note
+        <input type="file" id="photo" accept="image/jpeg,image/png,image/webp,image/*" capture="environment" />
+      </label>
+      <p class="muted" id="photoCount"></p>
+    </section>
+    <p class="queue hidden" id="queue" role="status"></p>
+    <ul class="log" id="log" aria-live="polite"></ul>
+    <p class="muted small" id="expires"></p>
+  </main>
+  <script src="/driver.js"></script>
+</body>
+</html>

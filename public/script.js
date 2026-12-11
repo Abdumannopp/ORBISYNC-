@@ -2182,7 +2182,7 @@ async function openShipmentDetails(shipmentId) {
           createTextElement('strong', '', entry.location),
           entry.eta ? createTextElement('p', '', `ETA ${formatEta(entry.eta)}`) : '',
           entry.note ? createTextElement('p', '', entry.note) : '',
-          createTextElement('time', '', `${formatTimestamp(entry.createdAt)}${entry.source === 'gps' ? ' · GPS' : (entry.actorName ? ` · ${entry.actorName}` : '')}`),
+          createTextElement('time', '', `${formatTimestamp(entry.createdAt)}${entry.source === 'gps' ? ' · GPS' : entry.source === 'driver' ? ' · Driver link' : (entry.actorName ? ` · ${entry.actorName}` : '')}`),
           mapLink
         );
         item.append(createTextElement('span', 'timeline-marker'), content);
@@ -2368,6 +2368,48 @@ function setupDetailTools(shipment) {
     shareResult.classList.toggle('hidden', !shipment.shared);
     shareResult.replaceChildren(shipment.shared ? 'A customer link exists for this load. The address is shown only once: make a new link if you lost it (the old one stops working).' : '');
   }
+  showDriverLink(shipment);
+}
+
+// Driver link: the driver opens it on a phone (no app) to say loaded / on the way / delivered and send POD photos.
+// Making one needs the right to change a load's status, because the driver's taps move the load.
+const DRIVER_LINK_STATUSES = ['Dispatched', 'In Transit', 'Exception'];
+// The driver link's times are ISO with a Z; formatTimestamp adds the Z itself.
+const isoTime = (value) => formatTimestamp(String(value || '').replace(/Z$/, ''));
+const DRIVER_REPORT_TEXT = { loaded: 'Loaded', on_the_way: 'On the way', on_the_way_no_position: 'On the way (no location)', delivered: 'Delivered', pod: 'POD photo', already: 'Repeated tap', ignored: 'Tap after the load moved on' };
+async function showDriverLink(shipment) {
+  const create = document.getElementById('driverLinkCreate');
+  const remove = document.getElementById('driverLinkRemove');
+  const box = document.getElementById('driverLinkResult');
+  if (!create || !remove || !box) return;
+  const single = shipment.legMode !== 'multi' && !shipment.tripId;
+  const canMake = hasPermission('shipments:status') && single && DRIVER_LINK_STATUSES.includes(shipment.status);
+  create.classList.toggle('hidden', !canMake);
+  create.textContent = 'Driver link';
+  remove.classList.add('hidden');
+  box.classList.add('hidden');
+  box.replaceChildren();
+  if (!single || !hasPermission('shipments:read')) return;
+  try {
+    const response = await fetch(`/api/shipments/${encodeURIComponent(shipment.id)}/driver-link`, { headers: getAuthHeaders() });
+    if (!response.ok || detailsShipment?.id !== shipment.id) return;
+    const { link, reports } = await response.json();
+    const lines = [];
+    if (link?.active) {
+      create.textContent = 'New driver link';
+      remove.classList.toggle('hidden', !hasPermission('shipments:status'));
+      lines.push(`A driver link works until ${isoTime(link.expiresAt)}${link.lastUsedAt ? `; last used ${isoTime(link.lastUsedAt)}` : '; not used yet'}.`);
+    }
+    if (reports?.length) {
+      lines.push(`From the driver: ${reports.slice(0, 5).map((report) => `${DRIVER_REPORT_TEXT[report.result] || report.kind} (${isoTime(report.happenedAt)})`).join(', ')}.`);
+    }
+    if (lines.length) {
+      box.replaceChildren(lines.join(' '));
+      box.classList.remove('hidden');
+    }
+  } catch (_) {
+    // The rest of the load still works without this line.
+  }
 }
 
 function bindOperationsUi() {
@@ -2493,6 +2535,41 @@ function bindOperationsUi() {
       const response = await fetch(`/api/shipments/${encodeURIComponent(detailsShipment.id)}/share`, { method: 'DELETE', headers: getAuthHeaders() });
       if (!response.ok) throw new Error((await response.json()).message || 'Could not remove the link');
       notify('Customer link removed.', 'ok');
+      openShipmentDetails(detailsShipment.id);
+    } catch (error) {
+      notify(error.message, 'error');
+    }
+  });
+
+  document.getElementById('driverLinkCreate')?.addEventListener('click', async () => {
+    if (!detailsShipment) return;
+    const replacing = document.getElementById('driverLinkCreate').textContent.startsWith('New');
+    if (replacing && !window.confirm('Make a new driver link? The link you sent the driver before stops working.')) return;
+    try {
+      const response = await fetch(`/api/shipments/${encodeURIComponent(detailsShipment.id)}/driver-link`, {
+        method: 'POST', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ hours: 72 })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Could not create the driver link');
+      const url = result.url || `${window.location.origin}${result.path}`;
+      const box = document.getElementById('driverLinkResult');
+      const copy = createTextElement('button', 'btn btn-ghost small', 'Copy link');
+      copy.type = 'button';
+      copy.addEventListener('click', () => navigator.clipboard?.writeText(url).then(() => notify('Link copied. Send it to the driver.', 'ok')).catch(() => notify('Select the link and copy it.', 'info')));
+      box.replaceChildren(`Send this link to the driver (works for 3 days, only for this load; no prices or customer details): `, createTextElement('code', '', url), ' ', copy);
+      box.classList.remove('hidden');
+      document.getElementById('driverLinkCreate').textContent = 'New driver link';
+      document.getElementById('driverLinkRemove')?.classList.remove('hidden');
+    } catch (error) {
+      notify(error.message, 'error');
+    }
+  });
+  document.getElementById('driverLinkRemove')?.addEventListener('click', async () => {
+    if (!detailsShipment || !window.confirm('Remove the driver link? It stops working at once.')) return;
+    try {
+      const response = await fetch(`/api/shipments/${encodeURIComponent(detailsShipment.id)}/driver-link`, { method: 'DELETE', headers: getAuthHeaders() });
+      if (!response.ok) throw new Error((await response.json()).message || 'Could not remove the driver link');
+      notify('Driver link removed.', 'ok');
       openShipmentDetails(detailsShipment.id);
     } catch (error) {
       notify(error.message, 'error');

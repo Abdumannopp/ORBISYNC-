@@ -39,6 +39,10 @@ async function created(res, label) {
 const EXEMPT = {
   'GET /api/public/track/:token': 'public link by secret token; tested in tenant-isolation.test.js',
   'GET /track/:token': 'public page by secret token',
+  'GET /api/public/driver/:token': 'driver link by secret token; tested in driver-links.test.js',
+  'POST /api/public/driver/:token/report': 'driver link by secret token; tested in driver-links.test.js',
+  'POST /api/public/driver/:token/pod': 'driver link by secret token; tested in driver-links.test.js',
+  'GET /d/:token': 'driver page by secret token (static page, no data)',
   'GET /api/platform/backups/:name/file': 'platform owner only (platform-backup tests)',
   'PATCH /api/platform/tenants/:id/plan': 'platform owner only',
   'POST /api/integrations/inbox/:token': 'inbound email webhook, secret per company token',
@@ -74,6 +78,7 @@ function fill(route, source = ids) {
     const perRoute = {
       'GET /api/shipments/:id/invoice': 'spareShipment', 'PATCH /api/admin/shipments/:id/status': 'spareShipment',
       'PATCH /api/shipments/:id/payment': 'dispatchedShipment', 'POST /api/shipments/:id/tracking': 'dispatchedShipment',
+      'POST /api/shipments/:id/driver-link': 'dispatchedShipment',
       'POST /api/admin/shipments/:id/dispatch': 'freshShipment',
       'POST /api/v2/stops/:id/fail': 'stop2', 'POST /api/v2/stops/:id/retry': 'stop2', 'DELETE /api/v2/stops/:id': 'stop3',
       'POST /api/inbox/:id/dismiss': 'inbox2',

@@ -33,6 +33,7 @@ service.
 | Customs and dangerous-goods record | Partial | **Format checks and warnings only**, not legal or dangerous-goods advice. No customs system (single window, broker) is connected. |
 | SCOUT, ROUTE, PULSE, SENTINEL, NEXUS tasks | Working | Rules, no AI model. ROUTE and PULSE need at least 3 delivered loads on a lane. |
 | Customer tracking link, company data download, retention | Working | |
+| Driver link (phone page without an app: loaded, on the way with location, delivered, POD photos; works without signal and sends later) | Working | Location comes from the phone's browser when the driver allows it; no telematics device is connected. |
 | Daily file backup (SQLite) | Working | On the same disk, so also download a copy. PostgreSQL uses the provider's backups. |
 | Restore drill and load test (`npm run restore:drill`, `npm run load:test`) | Working | Scripts in this repository; see [RECOVERY.md](RECOVERY.md). They have not been run against a real hosted database yet. |
 
